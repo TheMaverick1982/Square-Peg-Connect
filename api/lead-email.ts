@@ -2,8 +2,11 @@
 //  - mode "new"   (public forms): the team + the assigned store hear about a request saved in the last 15 minutes, once.
 //  - mode "store" (signed-in team member): (re)sends one request's details to its store, with any attachments.
 //  - mode "guest" (signed-in team member): emails the guest that their booking is confirmed, with the store's details.
-//  - GET ?key=INBOX_SYNC_SECRET (pg_cron, 8am Eastern): each store gets the day's events. Add &force=1 to send at any hour,
-//    &store=loc-N to send one store only, &to=you@x.com to send the emails to yourself instead (for testing).
+//  - mode "daily_test" (signed-in admin): sends the daily email(s) for a date to an address you choose.
+//  - GET ?key=INBOX_SYNC_SECRET (pg_cron, 8am Eastern): each store gets the day's events, and the "confirmed_events"
+//    list (hr@) gets one all-stores email. Add &force=1 to send at any hour.
+//  - GET ?key=…&mode=confirmed&kind=…&id=… (database trigger): a request was marked Confirmed; email its store
+//    (unless &store=0) and the "confirmed_events" list (hr@).
 // Public mode only ever emails fixed internal addresses, so it can't be used to send mail elsewhere.
 import { createClient } from '@supabase/supabase-js';
 
@@ -52,7 +55,7 @@ const time12 = (t?: string | null) => {
 };
 const money = (n: unknown) => { const v = Number(n); return v ? `$${v.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ''; };
 
-function render(kind: Kind, r: any, mode: 'new' | 'store') {
+function render(kind: Kind, r: any, mode: 'new' | 'store' | 'confirmed') {
   const k = KINDS[kind];
   const store = STORES[r.location];
   const org = r.company || r.organization;
@@ -60,8 +63,10 @@ function render(kind: Kind, r: any, mode: 'new' | 'store') {
   const files: any[] = Array.isArray(r.attachments) ? r.attachments : [];
   const row = (label: string, value: unknown) => (value || value === 0) && value !== ''
     ? `<tr><td style="padding:5px 12px 5px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${label}</td><td style="padding:5px 0;font-weight:bold">${esc(value)}</td></tr>` : '';
-  const heading = mode === 'new' ? `New ${k.label}` : `${k.label.replace(/ Request$/, '')} details`;
-  const intro = mode === 'new'
+  const heading = mode === 'new' ? `New ${k.label}` : mode === 'confirmed' ? `✅ ${k.label.replace(/ Request$/, '')} confirmed` : `${k.label.replace(/ Request$/, '')} details`;
+  const intro = mode === 'confirmed'
+    ? `This ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private kids pizza class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || 'an unassigned store')}</b> was just marked <b>Confirmed</b>. Please add it to your schedule.`
+    : mode === 'new'
     ? `A new request came in for <b>${esc(store?.name || 'an unassigned store')}</b> and was added to Connect as <b>${esc(r.status || 'Requested')}</b>.`
     : `Here are the details for this ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private kids pizza class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || '')}</b>.`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111827;line-height:1.5">
@@ -95,7 +100,9 @@ function render(kind: Kind, r: any, mode: 'new' | 'store') {
     <p style="margin:20px 0 0"><a href="${APP_URL}/${k.page}" style="background:#1f2937;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open in Connect</a></p>
   </div>`;
   const what = org || r.name || 'Request';
-  const subject = mode === 'new'
+  const subject = mode === 'confirmed'
+    ? `Confirmed ${k.label.replace(/ Request$/, '')}: ${what} · ${store?.name || 'No store'} · ${longDate(r.event_date)}${time ? ` · ${time}` : ''}`
+    : mode === 'new'
     ? `New ${k.label.replace(/ Request$/, '')} request: ${what} · ${store?.name || 'No store'} · ${longDate(r.event_date)}`
     : `${k.label.replace(/ Request$/, '')}: ${what} · ${longDate(r.event_date)}${time ? ` · ${time}` : ''}`;
   // Attach files (Resend downloads them from their links). Keep it under email size limits.
@@ -169,8 +176,9 @@ async function send(to: string[], replyTo: string | undefined, msg: ReturnType<t
 
 export async function POST(request: Request): Promise<Response> {
   if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
-  let body: { mode?: string; kind?: string; id?: string | number; email?: string };
+  let body: { mode?: string; kind?: string; id?: string | number; email?: string; to?: string; date?: string; store?: string };
   try { body = await request.json(); } catch { return json(400, { error: 'Bad request.' }); }
+  if (body.mode === 'daily_test') return dailyTest(request, body);
   const kind = body.kind as Kind;
   if (!KINDS[kind]) return json(400, { error: 'Unknown request type.' });
   const table = KINDS[kind].table;
@@ -250,23 +258,19 @@ function entertainmentOn(row: any, day: string): string | null {
   return null;
 }
 
-type Item = { sort: string; color: string; label: string; title: string; time?: string; lines: [string, unknown][]; notes?: string; page?: string };
+type Item = { sort: string; color: string; label: string; title: string; time?: string; lines: [string, unknown][]; notes?: string };
+const admin0 = () => createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+const isEmail = (e: unknown): e is string => typeof e === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e.trim());
 
-export async function GET(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const key = url.searchParams.get('key') || '';
-  const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
-  const okKey = (process.env.INBOX_SYNC_SECRET && key === process.env.INBOX_SYNC_SECRET) || (process.env.CRON_SECRET && auth === process.env.CRON_SECRET);
-  if (!okKey) return json(401, { error: 'Not allowed.' });
-  if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
-  const now = nyParts(new Date());
-  const force = url.searchParams.get('force') === '1';
-  if (!force && now.hour !== 8) return json(200, { ok: true, skipped: `It is ${now.hour}:00 in Connecticut; reminders go at 8am.` });
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date')! : now.date;
-  const onlyStore = url.searchParams.get('store') || '';
-  const testTo = (url.searchParams.get('to') || '').trim();
-  const admin = createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+/** The "confirmed_events" list (Reports → Event emails). Defaults to hr@ if it was never set. */
+async function hqRecipients(admin: any): Promise<string[]> {
+  const { data } = await admin.from('notification_settings').select('recipients').eq('key', 'confirmed_events').maybeSingle();
+  const list = ((data?.recipients as string[] | undefined) ?? ['hr@squarepegpizzeria.com']).filter(isEmail).map((e) => e.trim().toLowerCase());
+  return Array.from(new Set(list));
+}
 
+/** Everything confirmed/happening on `day` (yyyy-mm-dd, Eastern), grouped by store. */
+async function buildDay(admin: any, day: string) {
   const [cat, fun, lr, kc, se, ent, mk] = await Promise.all([
     admin.from('catering_requests').select('*').eq('event_date', day).eq('status', 'Confirmed'),
     admin.from('fundraisers').select('*').is('deleted_at', null).eq('event_date', day).eq('status', 'Confirmed'),
@@ -281,55 +285,152 @@ export async function GET(request: Request): Promise<Response> {
   const t24 = (t?: string | null) => (t ? String(t).slice(0, 5) : '99:99');
   const contact = (r: any): [string, unknown][] => [['Contact', [r.name, r.phone].filter(Boolean).join(' · ')], ['Email', r.email]];
 
-  for (const r of cat.data || []) add(r.location, { sort: t24(r.pickup_time), color: KINDS.catering.color, label: 'Catering', page: KINDS.catering.page,
+  for (const r of cat.data || []) add(r.location, { sort: t24(r.pickup_time), color: KINDS.catering.color, label: 'Catering',
     title: r.company || r.name, time: time12(r.pickup_time) ? `${/deliver/i.test(r.order_preference || '') ? 'Delivery' : 'Pickup'} ${time12(r.pickup_time)}` : '',
     lines: [['Order', r.order_preference], ['Event', r.event_type], ['Guests', r.guest_count], ['Total', money(r.quote_total)], ...contact(r)], notes: r.notes });
-  for (const r of fun.data || []) add(r.location, { sort: t24(r.time_start || '16:00'), color: KINDS.fundraiser.color, label: 'Tuesday Fundraiser', page: KINDS.fundraiser.page,
+  for (const r of fun.data || []) add(r.location, { sort: t24(r.time_start || '16:00'), color: KINDS.fundraiser.color, label: 'Tuesday Fundraiser',
     title: r.organization || r.name, time: [time12(r.time_start), time12(r.time_finish)].filter(Boolean).join(' – ') || '4:00 PM – Close',
     lines: [['What to do', 'Guests mention the organization when they order; ring their dine-in and takeout food sales for the 20% donation.'], ...contact(r)], notes: r.notes });
-  for (const r of lr.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.large_reservation.color, label: 'Large Reservation', page: KINDS.large_reservation.page,
+  for (const r of lr.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.large_reservation.color, label: 'Large Reservation',
     title: r.organization || r.name, time: [time12(r.time_start), time12(r.time_finish)].filter(Boolean).join(' – '),
     lines: [['Guests', r.guest_count], ['Event', r.event_type], ['Private room', r.requires_room ? 'Yes' : ''], ['Order', r.order_preference], ...contact(r)], notes: r.notes });
-  for (const r of kc.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.kids_class.color, label: 'Kids Pizza Class', page: KINDS.kids_class.page,
+  for (const r of kc.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.kids_class.color, label: 'Kids Pizza Class',
     title: r.organization || r.name, time: [time12(r.time_start), time12(r.time_finish)].filter(Boolean).join(' – '),
     lines: [['Kids', r.guest_count], ['Event', r.event_type], ['Private room', r.requires_room ? 'Yes' : ''], ...contact(r)], notes: r.notes });
-  for (const r of se.data || []) if (!/cancel/i.test(r.status || '')) add(r.location, { sort: '99:98', color: '#7c3aed', label: 'Store Event', page: 'store-events',
+  for (const r of se.data || []) if (!/cancel/i.test(r.status || '')) add(r.location, { sort: '99:98', color: '#7c3aed', label: 'Store Event',
     title: r.organization || r.name, lines: [['Status', r.status], ...contact(r)], notes: r.notes });
   for (const r of ent.data || []) { const t = entertainmentOn(r, day); if (t) add(r.location_id, { sort: '98:00', color: '#0891b2', label: 'Entertainment', title: r.title, time: t, lines: [], notes: r.details }); }
-  const globals: any[] = [];
+  const globals: string[] = [];
   for (const r of mk.data || []) {
     if (!r.target_date) continue;
     const start = String(r.target_date).slice(0, 10), end = r.end_date ? String(r.end_date).slice(0, 10) : start;
     const extra = (Array.isArray(r.event_dates) ? r.event_dates : []).map((d: string) => String(d).slice(0, 10));
     if (!((day >= start && day <= end) || extra.includes(day))) continue;
     if (r.location_id) add(r.location_id, { sort: '99:99', color: '#ea580c', label: 'Store Promotion', title: r.title, lines: [], notes: r.description });
-    else globals.push(r);
+    else globals.push(r.title);
+  }
+  for (const items of Object.values(byStore)) items.sort((a, b) => a.sort.localeCompare(b.sort));
+  return { byStore, globals };
+}
+
+const cardsHtml = (items: Item[]) => items.map((it) => `<div style="border:1px solid #e5e7eb;border-left:5px solid ${it.color};border-radius:8px;padding:12px 14px;margin:0 0 12px">
+    <div style="font-size:12px;font-weight:bold;color:${it.color};text-transform:uppercase;letter-spacing:.04em">${esc(it.label)}</div>
+    <div style="font-size:17px;font-weight:bold;margin:2px 0">${esc(it.title)}${it.time ? ` <span style="font-weight:normal;color:#374151">· ${esc(it.time)}</span>` : ''}</div>
+    ${it.lines.length ? `<table style="border-collapse:collapse;font-size:14px">${it.lines.filter(([, v]) => v || v === 0).map(([k, v]) =>
+      `<tr><td style="padding:2px 10px 2px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:2px 0">${esc(v)}</td></tr>`).join('')}</table>` : ''}
+    ${it.notes ? `<div style="margin-top:6px;font-size:14px;border-left:3px solid #ddd;padding:4px 10px;white-space:pre-wrap">${esc(it.notes)}</div>` : ''}
+  </div>`).join('');
+const shell = (inner: string) => `<div style="font-family:Arial,Helvetica,sans-serif;max-width:640px;margin:0 auto;padding:24px;color:#111827;line-height:1.5">
+  <div style="text-align:center;margin-bottom:16px"><img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height:70px" /></div>
+  ${inner}
+  <p style="margin:16px 0 0"><a href="${APP_URL}/master-calendar" style="background:#1f2937;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open the calendar</a></p>
+  <p style="font-size:12px;color:#6b7280;margin:14px 0 0">Something wrong or missing? Reply to this email and it goes to the catering team.</p>
+</div>`;
+const countLabel = (n: number) => `${n} event${n === 1 ? '' : 's'}`;
+const kindsIn = (items: Item[]) => items.map((i) => i.label).filter((v, i, a) => a.indexOf(v) === i).join(', ');
+
+function storeDailyEmail(loc: string, items: Item[], globals: string[], day: string) {
+  const store = STORES[loc];
+  const html = shell(`<h2 style="margin:0 0 4px">Today at ${esc(store.name)}</h2>
+    <div style="color:#6b7280;margin:0 0 16px">${esc(longDate(day))} · ${countLabel(items.length)}</div>
+    ${cardsHtml(items)}
+    ${globals.length ? `<div style="font-size:14px;color:#374151;margin:4px 0 12px"><b>Also running at all stores:</b> ${globals.map(esc).join(', ')}</div>` : ''}`);
+  return { subject: `Today at ${store.name}: ${kindsIn(items)} · ${longDate(day)}`, html, attachments: [] };
+}
+
+function allStoresDailyEmail(byStore: Record<string, Item[]>, globals: string[], day: string) {
+  const order = Object.keys(STORES).filter((id) => byStore[id]?.length);
+  const total = order.reduce((n, id) => n + byStore[id].length, 0);
+  const html = shell(`<h2 style="margin:0 0 4px">Today at all stores</h2>
+    <div style="color:#6b7280;margin:0 0 16px">${esc(longDate(day))} · ${countLabel(total)} at ${order.length} store${order.length === 1 ? '' : 's'}</div>
+    ${order.length ? `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:0 0 18px">${order.map((id) =>
+      `<tr><td style="padding:4px 0;font-weight:bold">${esc(STORES[id].name)}</td><td style="padding:4px 0;color:#374151">${esc(kindsIn(byStore[id]))}</td><td style="padding:4px 0;text-align:right">${byStore[id].length}</td></tr>`).join('')}</table>`
+      : '<p style="color:#6b7280">No confirmed events at any store today.</p>'}
+    ${order.map((id) => `<h3 style="margin:18px 0 8px;padding-top:10px;border-top:2px solid #e5e7eb">${esc(STORES[id].name)}</h3>${cardsHtml(byStore[id])}`).join('')}
+    ${globals.length ? `<div style="font-size:14px;color:#374151;margin:12px 0"><b>Running at all stores:</b> ${globals.map(esc).join(', ')}</div>` : ''}`);
+  return { subject: `Today at all stores: ${countLabel(total)} · ${longDate(day)}`, html, attachments: [] };
+}
+
+/** 8am run: each store with something on gets its own email; the confirmed_events list (hr@) gets the all-stores one. */
+async function sendDaily(admin: any, day: string, opts: { to?: string; store?: string; allStores?: boolean; stores?: boolean } = {}) {
+  const { byStore, globals } = await buildDay(admin, day);
+  const results: any[] = [];
+  if (opts.stores !== false) {
+    for (const [loc, items] of Object.entries(byStore)) {
+      if (opts.store && loc !== opts.store) continue;
+      const ok = await send([opts.to || STORES[loc].email], REPLY_TO, storeDailyEmail(loc, items, globals, day));
+      results.push({ to: opts.to || STORES[loc].email, store: STORES[loc].name, events: items.length, sent: ok });
+    }
+  }
+  if (opts.allStores !== false) {
+    const to = opts.to ? [opts.to] : await hqRecipients(admin);
+    const total = Object.values(byStore).reduce((n, a) => n + a.length, 0);
+    // The daily all-stores email still goes out when there's nothing on, so hr@ knows it ran (tests always send).
+    if (to.length) {
+      const ok = await send(to, REPLY_TO, allStoresDailyEmail(byStore, globals, day));
+      results.push({ to: to.join(', '), store: 'All stores', events: total, sent: ok });
+    }
+  }
+  return results;
+}
+
+/** A request was marked Confirmed (called by the database trigger). */
+async function sendConfirmed(admin: any, kind: Kind, id: string, toStore: boolean) {
+  const { data: r } = await admin.from(KINDS[kind].table).select('*').eq('id', id).maybeSingle();
+  if (!r) return { error: 'Request not found.' };
+  if (r.status !== 'Confirmed') return { skipped: 'no longer confirmed' };
+  const store = STORES[r.location];
+  const to = [...(toStore && store ? [store.email] : []), ...(await hqRecipients(admin))];
+  if (!to.length) return { skipped: 'no recipients' };
+  const ok = await send(to, r.email || undefined, render(kind, r, 'confirmed'));
+  return { ok, to };
+}
+
+export async function GET(request: Request): Promise<Response> {
+  const url = new URL(request.url);
+  const key = url.searchParams.get('key') || '';
+  const auth = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const okKey = (process.env.INBOX_SYNC_SECRET && key === process.env.INBOX_SYNC_SECRET) || (process.env.CRON_SECRET && auth === process.env.CRON_SECRET);
+  if (!okKey) return json(401, { error: 'Not allowed.' });
+  if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
+  const admin = admin0();
+
+  if (url.searchParams.get('mode') === 'confirmed') {
+    const kind = url.searchParams.get('kind') as Kind;
+    if (!KINDS[kind]) return json(400, { error: 'Unknown request type.' });
+    return json(200, await sendConfirmed(admin, kind, String(url.searchParams.get('id') || ''), url.searchParams.get('store') !== '0'));
   }
 
-  const results: any[] = [];
-  for (const [loc, items] of Object.entries(byStore)) {
-    if (onlyStore && loc !== onlyStore) continue;
-    const store = STORES[loc];
-    items.sort((a, b) => a.sort.localeCompare(b.sort));
-    const lines = (ls: [string, unknown][]) => ls.filter(([, v]) => v || v === 0).map(([k, v]) =>
-      `<tr><td style="padding:2px 10px 2px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${esc(k)}</td><td style="padding:2px 0">${esc(v)}</td></tr>`).join('');
-    const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111827;line-height:1.5">
-      <div style="text-align:center;margin-bottom:16px"><img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height:70px" /></div>
-      <h2 style="margin:0 0 4px">Today at ${esc(store.name)}</h2>
-      <div style="color:#6b7280;margin:0 0 16px">${esc(longDate(day))} · ${items.length} event${items.length === 1 ? '' : 's'}</div>
-      ${items.map((it) => `<div style="border:1px solid #e5e7eb;border-left:5px solid ${it.color};border-radius:8px;padding:12px 14px;margin:0 0 12px">
-        <div style="font-size:12px;font-weight:bold;color:${it.color};text-transform:uppercase;letter-spacing:.04em">${esc(it.label)}</div>
-        <div style="font-size:17px;font-weight:bold;margin:2px 0">${esc(it.title)}${it.time ? ` <span style="font-weight:normal;color:#374151">· ${esc(it.time)}</span>` : ''}</div>
-        ${it.lines.length ? `<table style="border-collapse:collapse;font-size:14px">${lines(it.lines)}</table>` : ''}
-        ${it.notes ? `<div style="margin-top:6px;font-size:14px;border-left:3px solid #ddd;padding:4px 10px;white-space:pre-wrap">${esc(it.notes)}</div>` : ''}
-      </div>`).join('')}
-      ${globals.length ? `<div style="font-size:14px;color:#374151;margin:4px 0 12px"><b>Also running at all stores:</b> ${globals.map((g) => esc(g.title)).join(', ')}</div>` : ''}
-      <p style="margin:16px 0 0"><a href="${APP_URL}/master-calendar" style="background:#1f2937;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open the calendar</a></p>
-      <p style="font-size:12px;color:#6b7280;margin:14px 0 0">Something wrong or missing? Reply to this email and it goes to the catering team.</p>
-    </div>`;
-    const subject = `Today at ${store.name}: ${items.map((i) => i.label).filter((v, i, a) => a.indexOf(v) === i).join(', ')} · ${longDate(day)}`;
-    const ok = await send([testTo || store.email], REPLY_TO, { subject, html, attachments: [] });
-    results.push({ store: store.name, events: items.length, sent: ok });
+  const now = nyParts(new Date());
+  const force = url.searchParams.get('force') === '1';
+  if (!force && now.hour !== 8) return json(200, { ok: true, skipped: `It is ${now.hour}:00 in Connecticut; reminders go at 8am.` });
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(url.searchParams.get('date') || '') ? url.searchParams.get('date')! : now.date;
+  // Only once per day, even though the job runs at both 12:00 and 13:00 UTC.
+  if (!force) {
+    const { data: last } = await admin.from('notification_settings').select('recipients').eq('key', 'daily_events_last_day').maybeSingle();
+    if ((last?.recipients || [])[0] === day) return json(200, { ok: true, skipped: 'already sent today' });
+    await admin.from('notification_settings').upsert({ key: 'daily_events_last_day', recipients: [day], updated_at: new Date().toISOString() });
   }
-  return json(200, { ok: true, day, stores: results });
+  const testTo = (url.searchParams.get('to') || '').trim();
+  const results = await sendDaily(admin, day, { to: isEmail(testTo) ? testTo : undefined, store: url.searchParams.get('store') || undefined });
+  return json(200, { ok: true, day, sent: results });
+}
+
+/** Admin test from Reports → Event emails: send the daily email(s) for a date to one address. */
+async function dailyTest(request: Request, body: { to?: string; date?: string; store?: string }) {
+  if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
+  const admin = admin0();
+  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const { data: caller } = token ? await admin.auth.getUser(token) : { data: null as any };
+  const me = caller?.user?.email?.toLowerCase();
+  if (!me) return json(401, { error: 'Not signed in.' });
+  const { data: profile } = await admin.from('employee_profiles').select('role,status').ilike('email', me).maybeSingle();
+  if (!profile || profile.role !== 'admin' || profile.status === 'disabled') return json(403, { error: 'Only admins can send test emails.' });
+  const to = String(body.to || '').trim();
+  if (!isEmail(to)) return json(400, { error: 'Enter a valid email address.' });
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(body.date || '') ? body.date! : nyParts(new Date()).date;
+  const store = body.store && body.store !== 'all' ? body.store : undefined;
+  const results = await sendDaily(admin, day, store ? { to, store, allStores: false } : { to, stores: false });
+  if (!results.length) return json(200, { ok: true, day, sent: [], note: 'That store has nothing on that day, so no store email would go out.' });
+  return json(200, { ok: true, day, sent: results });
 }

@@ -13,6 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { cn } from "@/lib/utils";
 import { LeadsReportButtons } from "@/components/LeadsReportButtons";
 import { LeadsReportBuilder } from "@/components/LeadsReportBuilder";
+import { EventEmailsButton } from "@/components/EventEmailsButton";
 
 type DateRange = {
   from: Date | undefined;
@@ -265,6 +266,7 @@ export default function Reports() {
           <p className="text-muted-foreground mt-1">System-wide performance metrics and pipeline health.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          <EventEmailsButton />
           <LeadsReportButtons />
           <Popover>
             <PopoverTrigger asChild>

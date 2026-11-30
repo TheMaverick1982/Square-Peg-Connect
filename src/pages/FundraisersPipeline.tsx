@@ -171,20 +171,9 @@ export default function FundraisersPipeline() {
     const updatedOrder = orders.find(o => o.id === orderId);
     
     // Automatically trigger internal confirmation email if moved to 'Confirmed'
+    // The database emails the store and hr@ automatically when a request is marked Confirmed.
     if (newStatus === "Confirmed" && updatedOrder) {
-      const location = locations.find(l => l.id === updatedOrder.locationId);
-      if (location && location.email) {
-        supabase.functions.invoke('send-fundraiser-internal-alert', {
-          body: { order: updatedOrder, location }
-        }).then(({ error: fnError, data: fnData }) => {
-          if (fnError || fnData?.error) {
-            console.error("Failed to send internal alert:", fnError || fnData?.error);
-            toast({ title: "Email Alert Failed", description: "Status updated, but internal notification email failed to send.", variant: "destructive" });
-          } else {
-             toast({ title: "Location Notified", description: "Internal confirmation email sent to the store." });
-          }
-        });
-      }
+      toast({ title: "Confirmed", description: "Details were emailed to the store and hr@." });
     }
 
     setOrders(orders.map(o => o.id === orderId ? { ...o, status: newStatus as any } : o));

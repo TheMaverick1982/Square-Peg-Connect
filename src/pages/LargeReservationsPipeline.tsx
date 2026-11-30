@@ -274,6 +274,8 @@ export default function LargeReservationsPipeline() {
 
     // Ask whether to email the guest that it's confirmed.
     if (newStatus === "Confirmed") {
+      // The database emails the store and hr@ automatically.
+      toast({ title: "Confirmed", description: "Details were emailed to the store and hr@." });
       const o = orders.find(x => x.id === orderId);
       if (o) askToEmailGuest({ kind: "large_reservation", id: orderId, name: o.name, email: o.email });
     }

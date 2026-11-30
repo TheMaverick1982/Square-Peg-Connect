@@ -11,6 +11,10 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { CalendarEventEditor } from "@/components/CalendarEventEditor";
 import { eventTypeStyle } from "@/lib/eventTypes";
 
+// Catering, fundraisers, large reservations and kids classes show on the calendar once they're Confirmed
+// (and stay after they're Completed). Requested and Cancelled ones stay in their pipelines only.
+const BOOKED = ["Confirmed", "Completed"];
+
 /** Every date an entertainment event happens (store-local), expanding weekly / monthly repeats. */
 function entertainmentDates(row: any): Date[] {
   const tz = tzForLocation(row.location_id);
@@ -120,6 +124,7 @@ export default function MasterCalendar() {
 
       if (fundraisersData) {
         fundraisersData.forEach((row: any) => {
+          if (!BOOKED.includes(row.status)) return; // calendar shows confirmed bookings only
           unified.push({
             id: `fun-${row.id}`,
             title: row.organization,
@@ -148,6 +153,7 @@ export default function MasterCalendar() {
 
       if (largeResData) {
         largeResData.forEach((row: any) => {
+          if (!BOOKED.includes(row.status)) return; // calendar shows confirmed bookings only
           unified.push({
             id: `lr-${row.id}`,
             title: row.name,
@@ -162,6 +168,7 @@ export default function MasterCalendar() {
 
       if (kidsData) {
         kidsData.forEach((row: any) => {
+          if (!BOOKED.includes(row.status)) return; // calendar shows confirmed bookings only
           unified.push({
             id: `kc-${row.id}`,
             title: `Kids class: ${row.name}`,
@@ -176,6 +183,7 @@ export default function MasterCalendar() {
 
       if (cateringData) {
         cateringData.forEach((row: any) => {
+          if (!BOOKED.includes(row.status)) return; // calendar shows confirmed bookings only
           unified.push({
             id: `cat-${row.id}`,
             title: row.company || row.name,
