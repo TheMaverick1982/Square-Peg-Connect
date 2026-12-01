@@ -23,6 +23,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle, AlertDialogTrigger } from "@/components/ui/alert-dialog";
 import { Calendar } from "@/components/ui/calendar";
 import { useToast } from "@/hooks/use-toast";
+import { useEmployee } from "@/lib/EmployeeContext";
 import { format, startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval, isSameMonth, isSameDay, addMonths, subMonths, isToday, isTuesday } from "date-fns";
 import { Search, Filter, Calendar as CalendarIcon, MapPin, Link as LinkIcon, DollarSign, Building, Phone, Mail, FileText, Plus, ChevronLeft, ChevronRight, LayoutList, CalendarDays, ArrowDownUp, Loader2, Edit2, Trash2, History } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -57,9 +58,14 @@ const parseSafeDate = (dateString: string) => {
   return new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
 };
 
+// Owners can book a fundraiser on any day when adding one here (everyone else, and the public form, is Tuesdays only).
+const OWNER_EMAILS = ["catering@squarepegpizzeria.com", "hr@squarepegpizzeria.com", "brian@brianhardy.com"];
+
 export default function FundraisersPipeline() {
   const { selectedLocationId } = useLocationContext();
   const { toast } = useToast();
+  const { profile } = useEmployee();
+  const anyDayAllowed = OWNER_EMAILS.includes(String(profile?.email || "").trim().toLowerCase());
   const [orders, setOrders] = useState<FundraiserOrder[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   
@@ -1265,7 +1271,7 @@ export default function FundraisersPipeline() {
                       )}
                     >
                       <CalendarIcon className="mr-2 h-4 w-4" />
-                      {addFormDate ? format(addFormDate, "PPP") : <span>Pick a Tuesday</span>}
+                      {addFormDate ? format(addFormDate, "PPP") : <span>{anyDayAllowed ? "Pick a date" : "Pick a Tuesday"}</span>}
                     </Button>
                   </PopoverTrigger>
                   <PopoverContent className="w-auto p-0">
@@ -1273,11 +1279,14 @@ export default function FundraisersPipeline() {
                       mode="single"
                       selected={addFormDate}
                       onSelect={setAddFormDate}
-                      disabled={(date) => !isTuesday(date)}
+                      disabled={(date) => !anyDayAllowed && !isTuesday(date)}
                       initialFocus
                     />
                   </PopoverContent>
                 </Popover>
+                {anyDayAllowed && addFormDate && !isTuesday(addFormDate) && (
+                  <p className="text-xs text-amber-700">Not a Tuesday. Owners can book any day; make sure the store knows.</p>
+                )}
               </div>
             </div>
 
