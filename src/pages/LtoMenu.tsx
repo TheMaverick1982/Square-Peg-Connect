@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "react-router-dom";
 import { format, parseISO, endOfMonth } from "date-fns";
 import { ChefHat, Plus, Download, Mail, Check, Undo2, Pencil, Trash2, Loader2, Star } from "lucide-react";
 import { supabase } from "@/lib/supabase";
@@ -27,7 +28,9 @@ const blank = (ym: string) => ({ id: "", name: "", email: "", phone: "", locatio
 export default function LtoMenu() {
   const { toast } = useToast();
   const qc = useQueryClient();
-  const [ym, setYm] = useState(format(new Date(), "yyyy-MM"));
+  const [params] = useSearchParams();
+  // Store emails link to /lto-menu?month=YYYY-MM so the right month opens.
+  const [ym, setYm] = useState(/^\d{4}-\d{2}$/.test(params.get("month") || "") ? params.get("month")! : format(new Date(), "yyyy-MM"));
   const [show, setShow] = useState("all");
   const [form, setForm] = useState<ReturnType<typeof blank> | null>(null);
   const [saving, setSaving] = useState(false);
@@ -93,7 +96,7 @@ export default function LtoMenu() {
       });
       const d = await res.json().catch(() => ({}));
       if (!res.ok || d.error) throw new Error(d.error || `Request failed (${res.status})`);
-      toast({ title: "Invite sent", description: `${e.name} was emailed at ${d.to}.` });
+      toast({ title: "Invite sent", description: `${e.name} was emailed at ${d.to}.${d.storeTo ? ` ${d.store} was told to expect them (${d.storeTo}).` : " No store was notified (no favorite store set)."}` });
       refresh();
     } catch (err) {
       toast({ title: "Couldn't send", description: (err as Error).message, variant: "destructive" });
@@ -119,7 +122,7 @@ export default function LtoMenu() {
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2"><ChefHat className="w-7 h-7" />LTO Menu</h1>
-          <p className="text-muted-foreground mt-1">Customers who design our monthly limited-time menu. Pick a creation, email them an invite to try it on us, and mark it redeemed.</p>
+          <p className="text-muted-foreground mt-1">Customers who design our monthly limited-time menu. Pick a creation and send the invite: the customer is invited to try it on us, and their favorite store is told to expect them. Mark it redeemed when they come in.</p>
         </div>
         <div className="flex flex-wrap gap-2 items-center">
           <Input type="month" className="w-44" value={ym} onChange={(e) => e.target.value && setYm(e.target.value)} />

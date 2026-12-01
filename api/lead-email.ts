@@ -485,5 +485,35 @@ async function ltoInvite(request: Request, body: { id?: string | number }) {
   const ok = await send([e.email.trim()], REPLY_TO, { subject: `Your creation made our ${monthLabel} menu – come try it on us!`, html, attachments: [] }, GUEST_FROM);
   if (!ok) return json(502, { error: 'Email service error.' });
   await admin.from('lto_entries').update({ emailed_at: new Date().toISOString(), picked: true }).eq('id', e.id);
-  return json(200, { ok: true, to: e.email });
+
+  // Heads-up to their favorite store: who won, what they get, and how to mark it redeemed in Connect.
+  let storeTo = '';
+  if (store?.email && e.location !== 'loc-11') {
+    const link = `${APP_URL}/lto-menu?month=${month.slice(0, 7)}`;
+    const step = (n: number, t: string) => `<tr><td style="vertical-align:top;padding:4px 10px 4px 0"><span style="display:inline-block;width:22px;height:22px;border-radius:11px;background:#AD1A0D;color:#fff;text-align:center;font-weight:bold;font-size:13px;line-height:22px">${n}</span></td><td style="padding:4px 0">${t}</td></tr>`;
+    const storeHtml = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111827;line-height:1.5">
+      <div style="text-align:center;margin-bottom:16px"><img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height:70px" /></div>
+      <h2 style="margin:0 0 8px">LTO winner coming to ${esc(store.name)}</h2>
+      <p style="margin:0 0 14px">Heads up: <b>${esc(e.name)}</b> designed our <b>${esc(monthLabel)}</b> LTO menu item, and ${esc(store.name)} is their favorite store. We've invited them to come in and try it <b>on us</b> any time through <b>${esc(dShort(until))}</b>.</p>
+      <table style="width:100%;border-collapse:collapse;background:#f9fafb;border-radius:8px;font-size:14px;margin:0 0 16px">
+        <tr><td style="padding:6px 12px;color:#6b7280;width:130px">Guest</td><td style="padding:6px 12px;font-weight:bold">${esc(e.name)}</td></tr>
+        ${e.phone ? `<tr><td style="padding:6px 12px;color:#6b7280">Phone</td><td style="padding:6px 12px">${esc(e.phone)}</td></tr>` : ''}
+        <tr><td style="padding:6px 12px;color:#6b7280">Free item</td><td style="padding:6px 12px;font-weight:bold">${esc(e.item_name)}</td></tr>
+        <tr><td style="padding:6px 12px;color:#6b7280">Good through</td><td style="padding:6px 12px">${esc(dShort(until))}</td></tr>
+      </table>
+      <p style="margin:0 0 6px">They'll give their name when they order. Ring up their <b>${esc(e.item_name)}</b> at no charge.</p>
+      <h3 style="margin:20px 0 6px">When they come in, mark it redeemed in Connect</h3>
+      <table style="border-collapse:collapse;font-size:14px">
+        ${step(1, `Open <a href="${link}" style="color:#AD1A0D">connect.squarepegpizzeria.com/lto-menu</a> and sign in with your store login.`)}
+        ${step(2, `Click <b>LTO Menu</b> in the left-hand menu (the link above takes you straight there). Make sure the month at the top says <b>${esc(monthLabel)}</b>.`)}
+        ${step(3, `Find <b>${esc(e.name)}</b> in the list.`)}
+        ${step(4, `Click the <b>Mark redeemed</b> button on their card. It turns green and shows today's date.`)}
+        ${step(5, `Clicked it by mistake? Click <b>Undo redeemed</b> on the same card.`)}
+      </table>
+      <p style="margin:18px 0 0"><a href="${link}" style="background:#1f2937;color:#fff;padding:10px 18px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open LTO Menu in Connect</a></p>
+      <p style="font-size:12px;color:#6b7280;margin:14px 0 0">Questions? Reply to this email and it goes to the catering team.</p>
+    </div>`;
+    if (await send([store.email], REPLY_TO, { subject: `LTO winner coming in: ${e.name} · ${e.item_name} · through ${dShort(until)}`, html: storeHtml, attachments: [] })) storeTo = store.email;
+  }
+  return json(200, { ok: true, to: e.email, store: storeTo ? store?.name : '', storeTo });
 }
