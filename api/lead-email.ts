@@ -179,6 +179,7 @@ export async function POST(request: Request): Promise<Response> {
   let body: { mode?: string; kind?: string; id?: string | number; email?: string; to?: string; date?: string; store?: string };
   try { body = await request.json(); } catch { return json(400, { error: 'Bad request.' }); }
   if (body.mode === 'daily_test') return dailyTest(request, body);
+  if (body.mode === 'lto') return ltoInvite(request, body);
   const kind = body.kind as Kind;
   if (!KINDS[kind]) return json(400, { error: 'Unknown request type.' });
   const table = KINDS[kind].table;
@@ -433,4 +434,56 @@ async function dailyTest(request: Request, body: { to?: string; date?: string; s
   const results = await sendDaily(admin, day, store ? { to, store, allStores: false } : { to, stores: false });
   if (!results.length) return json(200, { ok: true, day, sent: [], note: 'That store has nothing on that day, so no store email would go out.' });
   return json(200, { ok: true, day, sent: results });
+}
+
+// ---------- LTO Menu: "we picked your creation, come try it on us" ----------
+async function ltoInvite(request: Request, body: { id?: string | number }) {
+  if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
+  const admin = admin0();
+  const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  const { data: caller } = token ? await admin.auth.getUser(token) : { data: null as any };
+  const me = caller?.user?.email?.toLowerCase();
+  if (!me) return json(401, { error: 'Not signed in.' });
+  const { data: profiles } = await admin.from('employee_profiles').select('email,status');
+  if (!(profiles || []).some((p: any) => (p.email || '').trim().toLowerCase() === me && p.status !== 'disabled'))
+    return json(403, { error: 'Not on the team list.' });
+  const { data: e, error } = await admin.from('lto_entries').select('*').eq('id', body.id as any).maybeSingle();
+  if (error) return json(500, { error: error.message });
+  if (!e) return json(404, { error: 'Entry not found.' });
+  if (!isEmail(e.email)) return json(400, { error: 'This person has no email address.' });
+  if (!e.item_name) return json(400, { error: 'Add the menu item name first.' });
+
+  const month = String(e.month).slice(0, 10);
+  const [y, m] = month.split('-').map(Number);
+  const until = String(e.valid_until || new Date(Date.UTC(y, m, 0)).toISOString()).slice(0, 10);
+  const monthLabel = new Date(Date.UTC(y, m - 1, 1)).toLocaleDateString('en-US', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+  const dShort = (v: string) => { const [a, b, c] = v.split('-').map(Number); return new Date(Date.UTC(a, b - 1, c)).toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' }); };
+  const range = `${dShort(month)} – ${dShort(until)}`;
+  const store = STORES[e.location];
+  const first = String(e.name || '').trim().split(/\s+/)[0] || 'there';
+  const maps = store?.address ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`Square Peg Pizzeria ${store.address}`)}` : '';
+  const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111827;line-height:1.6">
+    <div style="text-align:center;margin-bottom:16px"><img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height:80px" />
+      <div><a href="https://squarepegpizzeria.com" style="color:#666;text-decoration:none;font-size:14px">squarepegpizzeria.com</a></div></div>
+    <h2 style="margin:0 0 12px;color:#111">Your creation made the menu!</h2>
+    <p style="margin:0 0 12px">Hi ${esc(first)},</p>
+    <p style="margin:0 0 16px">Great news: we picked your creation for our <b>${esc(monthLabel)}</b> limited-time menu. Thank you for dreaming it up!</p>
+    <div style="background:#fff7ed;border:2px solid #AD1A0D;border-radius:10px;padding:16px 18px;margin:0 0 18px;text-align:center">
+      <div style="font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:#AD1A0D;font-weight:bold">On the menu ${esc(range)}</div>
+      <div style="font-size:24px;font-weight:bold;margin:6px 0">${esc(e.item_name)}</div>
+      ${e.item_description ? `<div style="color:#374151">${esc(e.item_description)}</div>` : ''}
+    </div>
+    <p style="margin:0 0 12px">We'd love for you to come try it <b>on us</b>. Stop in any time through <b>${esc(dShort(until))}</b> and just give them your name when you order.</p>
+    ${store?.address ? `<div style="background:#f9f9f9;padding:14px 16px;border-radius:8px;margin:0 0 16px">
+      <div style="font-weight:bold">Square Peg Pizzeria – ${esc(store.name)}</div>
+      <div>${esc(store.address)}</div>${store.phone ? `<div>${esc(store.phone)}</div>` : ''}
+      ${maps ? `<div style="margin-top:4px"><a href="${maps}" style="color:#AD1A0D">Get directions</a></div>` : ''}
+    </div>` : ''}
+    <p style="margin:0 0 8px">Bring a friend and tell them it was your idea. 😉</p>
+    <p style="margin:16px 0 0">See you soon!<br/><b>The Square Peg Pizzeria team</b></p>
+  </div>`;
+  const ok = await send([e.email.trim()], REPLY_TO, { subject: `Your creation made our ${monthLabel} menu – come try it on us!`, html, attachments: [] }, GUEST_FROM);
+  if (!ok) return json(502, { error: 'Email service error.' });
+  await admin.from('lto_entries').update({ emailed_at: new Date().toISOString(), picked: true }).eq('id', e.id);
+  return json(200, { ok: true, to: e.email });
 }

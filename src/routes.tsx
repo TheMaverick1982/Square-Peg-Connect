@@ -21,6 +21,7 @@ import StoreEventsPipeline from "./pages/StoreEventsPipeline";
 import LargeReservationsPipeline from "./pages/LargeReservationsPipeline";
 import PublicLargeReservationForm from "./pages/PublicLargeReservationForm";
 import KidsClassesPipeline from "./pages/KidsClassesPipeline";
+import LtoMenu from "./pages/LtoMenu";
 import PublicKidsClassForm from "./pages/PublicKidsClassForm";
 import PublicPhotoUpload from "./pages/PublicPhotoUpload";
 import PublicMarketingRequestForm from "./pages/PublicMarketingRequestForm";
@@ -78,6 +79,7 @@ export const routes = [
       { path: "store-events", element: <StoreEventsPipeline /> },
       { path: "large-reservations", element: <LargeReservationsPipeline /> },
       { path: "kids-classes", element: <KidsClassesPipeline /> },
+      { path: "lto-menu", element: <LtoMenu /> },
       { path: "b2b-partnerships", element: <OwnerOnly><B2BPartnerships /></OwnerOnly> },
       { path: "guest-bounce-back", element: <OwnerOnly><GuestBounceBack /></OwnerOnly> },
       { path: "campaigns", element: <Campaigns /> },
