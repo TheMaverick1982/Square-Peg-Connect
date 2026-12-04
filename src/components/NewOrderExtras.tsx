@@ -12,12 +12,12 @@ export type NewOrderExtrasValue = { eventType: string; paidByInvoice: boolean; d
 export const blankNewOrderExtras = (): NewOrderExtrasValue => ({ eventType: "", paidByInvoice: false, depositAmount: "", depositPaid: false, files: [] });
 
 /** Type of event, paid by invoice, (deposit), and files on the New Request forms. Files upload after the request is saved. */
-export function NewOrderExtras({ value, onChange, showDeposit }: { value: NewOrderExtrasValue; onChange: (v: NewOrderExtrasValue) => void; showDeposit?: boolean }) {
+export function NewOrderExtras({ value, onChange, showDeposit, showEventType }: { value: NewOrderExtrasValue; onChange: (v: NewOrderExtrasValue) => void; showDeposit?: boolean; showEventType?: boolean }) {
   const fileRef = useRef<HTMLInputElement>(null);
   const set = (p: Partial<NewOrderExtrasValue>) => onChange({ ...value, ...p });
   return (
     <div className="space-y-4">
-      <div className="grid gap-2">
+      {showEventType && <div className="grid gap-2">
         <Label>Type of event</Label>
         <Select value={value.eventType || "none"} onValueChange={(v) => set({ eventType: v === "none" ? "" : v })}>
           <SelectTrigger><SelectValue /></SelectTrigger>
@@ -26,7 +26,7 @@ export function NewOrderExtras({ value, onChange, showDeposit }: { value: NewOrd
             {EVENT_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.value}</SelectItem>)}
           </SelectContent>
         </Select>
-      </div>
+      </div>}
       <label className="flex items-center gap-2 text-sm cursor-pointer">
         <Checkbox checked={value.paidByInvoice} onCheckedChange={(c) => set({ paidByInvoice: !!c })} />
         Paid by invoice

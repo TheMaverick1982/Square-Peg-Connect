@@ -1,4 +1,4 @@
-// Vercel serverless function: Weekly Leads & Events Report (catering, fundraisers, large reservations, kids pizza classes).
+// Vercel serverless function: Weekly Leads & Events Report (catering, fundraisers, large reservations, pizza making classes).
 // GET  (Vercel Cron, Monday mornings): each store gets its own report; extra recipients (notification_settings
 //      key "leads_report") get the all-stores report. Covers last Monday–Sunday (store time) vs the week before.
 // GET ?period=month&key=INBOX_SYNC_SECRET (pg_cron, the 1st of each month): the same, for last calendar month
@@ -35,7 +35,7 @@ const KINDS: { key: Kind; table: string; label: string; softDelete: boolean }[] 
   { key: 'catering', table: 'catering_requests', label: 'Catering', softDelete: false },
   { key: 'fundraisers', table: 'fundraisers', label: 'Tuesday Fundraisers', softDelete: true },
   { key: 'large', table: 'large_reservations', label: 'Large Reservations', softDelete: true },
-  { key: 'kids', table: 'kids_classes', label: 'Kids Pizza Classes', softDelete: true },
+  { key: 'kids', table: 'kids_classes', label: 'Pizza Making Classes', softDelete: true },
 ];
 
 type Lead = { kind: Kind; store: string; created: string; who: string; eventDate: string; source: string; said: string; status: string; intake: string };
@@ -184,7 +184,7 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
     return `<tr>${td(n === 'Web lead' ? '🌐 Web lead' : esc(n), 'left', true)}${KINDS.map((k) => td(String(count(mine, k.key)))).join('')}${td(`<b>${mine.length}</b>`)}</tr>`;
   }).join('');
   const intake = leads.length ? `<h3 style="font-size:16px;margin:0 0 8px">Intake by</h3>
-    <table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('Entered by', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Kids classes')}${th('Total')}</tr>${intakeRows}</table>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('Entered by', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Pizza classes')}${th('Total')}</tr>${intakeRows}</table>
     <div style="font-size:11px;color:#6b7280;margin:0 0 24px">Web lead = submitted through a form on the website. A name = entered in Connect by that team member (or set under "Intake by" on the request).</div>` : '';
 
   // 2) By store (all-stores report only)
@@ -199,7 +199,7 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
       return `<tr>${td(esc(storeName(id)), 'left', true)}${KINDS.map((k) => td(String(count(cur, k.key)))).join('')}${td(`<b>${cur.length}</b>`)}${td(String(was.length))}${td(change(cur.length, was.length))}${td(r ? money(r) : '<span style="color:#9ca3af">—</span>')}</tr>`;
     }).join('');
     byStore = `<h3 style="font-size:16px;margin:0 0 8px">By store</h3>
-      <table style="width:100%;border-collapse:collapse;margin:0 0 24px"><tr>${th('Store', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Kids classes')}${th('Total')}${th(`Last ${unit}`)}${th('Change')}${th('Revenue')}</tr>
+      <table style="width:100%;border-collapse:collapse;margin:0 0 24px"><tr>${th('Store', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Pizza classes')}${th('Total')}${th(`Last ${unit}`)}${th('Change')}${th('Revenue')}</tr>
       ${rows || `<tr>${td('<span style="color:#6b7280">No leads in either ${unit}.</span>', 'left')}</tr>`}</table>`;
   }
 

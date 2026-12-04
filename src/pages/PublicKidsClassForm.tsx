@@ -120,7 +120,7 @@ export default function PublicKidsClassForm() {
           </CardHeader>
           <CardContent>
             <p className="text-muted-foreground">
-              Thanks for requesting a private kids pizza class at Square Peg Pizzeria!<br />
+              Thanks for requesting a private pizza making class at Square Peg Pizzeria!<br />
               The store will be in touch to confirm the details.
             </p>
           </CardContent>
@@ -140,7 +140,7 @@ export default function PublicKidsClassForm() {
             className="h-full w-auto object-contain" 
           />
         </div>
-        <p className="text-muted-foreground tracking-widest uppercase text-sm font-semibold">Private Kids Pizza Class Signup</p>
+        <p className="text-muted-foreground tracking-widest uppercase text-sm font-semibold">Private Pizza Making Class Signup</p>
       </div>
 
       <Card className="w-full max-w-lg">
@@ -160,7 +160,7 @@ export default function PublicKidsClassForm() {
           <CardDescription>
             {step === 1 && "Pick the Square Peg location for your private class."}
             {step === 2 && "Choose the date and time you'd like for your class."}
-            {step === 3 && "Tell us about your group of kids."}
+            {step === 3 && "Tell us about your group."}
           </CardDescription>
         </CardHeader>
         
@@ -234,7 +234,7 @@ export default function PublicKidsClassForm() {
                 <Input id="organization" value={formData.organization} onChange={e => setFormData({...formData, organization: e.target.value})} />
               </div>
               <div className="grid gap-2">
-                <Label htmlFor="guestCount">How many kids?</Label>
+                <Label htmlFor="guestCount">How many people?</Label>
                 <Input id="guestCount" type="number" min="1" required value={formData.guestCount} onChange={e => setFormData({...formData, guestCount: e.target.value})} />
               </div>
               {/* Private room: shown for every location; stores without one set up a section instead */}
@@ -257,7 +257,7 @@ export default function PublicKidsClassForm() {
 
               <div className="grid gap-2">
                 <Label htmlFor="notes">Notes</Label>
-                <Textarea id="notes" placeholder="Kids' ages, birthday or occasion, allergies, anything else we should know" rows={4} value={formData.notes} onChange={e => setFormData({...formData, notes: e.target.value})} />
+                <Textarea id="notes" placeholder="Ages (kids, adults or both), birthday or occasion, allergies, anything else we should know" rows={4} value={formData.notes} onChange={e => setFormData({...formData, notes: e.target.value})} />
               </div>
               
               <div className="grid gap-2">

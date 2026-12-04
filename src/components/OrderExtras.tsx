@@ -86,7 +86,7 @@ export function OrderExtras({ table, kind, id, showPickupTime, showDeposit, onSa
     <div className="space-y-4">
       <h3 className="text-sm font-semibold border-b pb-2 flex items-center gap-2"><ClipboardList className="w-4 h-4 text-muted-foreground" />Order details</h3>
       <div className="grid grid-cols-2 gap-4">
-        <div className="grid gap-1.5">
+        {kind === "catering" && <div className="grid gap-1.5">
           <Label className="text-xs">Type of event</Label>
           <Select value={x.event_type || "none"} onValueChange={(v) => save({ event_type: v === "none" ? null : v })}>
             <SelectTrigger className="h-9"><SelectValue /></SelectTrigger>
@@ -95,7 +95,7 @@ export function OrderExtras({ table, kind, id, showPickupTime, showDeposit, onSa
               {EVENT_TYPES.map((t) => <SelectItem key={t.value} value={t.value}>{t.value}</SelectItem>)}
             </SelectContent>
           </Select>
-        </div>
+        </div>}
         {showPickupTime && (
           <div className="grid gap-1.5">
             <Label className="text-xs">Pickup / ready time</Label>

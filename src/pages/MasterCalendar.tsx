@@ -11,7 +11,7 @@ import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "
 import { CalendarEventEditor } from "@/components/CalendarEventEditor";
 import { eventTypeStyle } from "@/lib/eventTypes";
 
-// Catering, fundraisers, large reservations and kids classes show on the calendar once they're Confirmed
+// Catering, fundraisers, large reservations and pizza classes show on the calendar once they're Confirmed
 // (and stay after they're Completed). Requested and Cancelled ones stay in their pipelines only.
 const BOOKED = ["Confirmed", "Completed"];
 
@@ -171,7 +171,7 @@ export default function MasterCalendar() {
           if (!BOOKED.includes(row.status)) return; // calendar shows confirmed bookings only
           unified.push({
             id: `kc-${row.id}`,
-            title: `Kids class: ${row.name}`,
+            title: `Pizza class: ${row.name}`,
             date: parseISO(row.event_date),
             locationId: row.location,
             type: "KidsClass",
@@ -245,8 +245,8 @@ export default function MasterCalendar() {
   });
 
   const getEventStyle = (type: EventType, row?: any) => {
-    // Catering / reservations with a "Type of event" use its color (Pizza Class red, EZ Cater orange).
-    const special = (type === "Catering" || type === "LargeReservation") ? eventTypeStyle(row?.event_type) : undefined;
+    // Catering orders with a "Type of event" use its color (EZ Cater orange).
+    const special = type === "Catering" ? eventTypeStyle(row?.event_type) : undefined;
     if (special) return special.calendar;
     switch (type) {
       case "Entertainment": return "bg-purple-100 text-purple-800 border-purple-200";
@@ -366,7 +366,7 @@ export default function MasterCalendar() {
             <SelectItem value="Fundraiser">Fundraisers</SelectItem>
             <SelectItem value="StoreEvent">Store Events</SelectItem>
             <SelectItem value="LargeReservation">Large Reservations</SelectItem>
-            <SelectItem value="KidsClass">Kids Pizza Classes</SelectItem>
+            <SelectItem value="KidsClass">Pizza Making Classes</SelectItem>
             <SelectItem value="Marketing">Marketing (all)</SelectItem>
             <SelectItem value="MarketingStore">Store Promotions</SelectItem>
             <SelectItem value="MarketingGlobal">Global Campaigns</SelectItem>
@@ -391,9 +391,8 @@ export default function MasterCalendar() {
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-orange-100 border border-orange-200"></div> Store Events</div>
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-blue-100 border border-blue-200"></div> Reservations</div>
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-green-100 border border-green-200"></div> Catering</div>
-          <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-yellow-100 border border-yellow-200"></div> Kids Classes</div>
+          <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-yellow-100 border border-yellow-200"></div> Pizza Classes</div>
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-violet-100 border border-violet-300"></div> Marketing</div>
-          <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-red-100 border border-red-300"></div> Pizza Class</div>
           <div className="flex items-center gap-1.5"><div className="w-3 h-3 rounded bg-orange-200 border border-orange-400"></div> EZ Cater</div>
         </div>
       </div>

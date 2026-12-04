@@ -7,7 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/lib/supabase";
 import { emailGuest, type GuestPrompt } from "@/lib/leadEmail";
 
-const NOUN = { catering: "catering order", fundraiser: "Tuesday fundraiser", large_reservation: "large reservation", kids_class: "kids pizza class" } as const;
+const NOUN = { catering: "catering order", fundraiser: "Tuesday fundraiser", large_reservation: "large reservation", kids_class: "pizza making class" } as const;
 const TABLE = { catering: "catering_requests", fundraiser: "fundraisers", large_reservation: "large_reservations", kids_class: "kids_classes" } as const;
 
 /** Mounted once in App. Pops up when a request is marked Confirmed, asking whether to email the guest. */

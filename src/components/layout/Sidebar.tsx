@@ -84,7 +84,7 @@ export function SidebarContent() {
         </NavLink>
         <NavLink to="/kids-classes" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
           <Pizza className="w-4 h-4" />
-          Kids Pizza Classes
+          Pizza Making Classes
         </NavLink>
         <NavLink to="/lto-menu" className={({ isActive }) => `sidebar-link ${isActive ? 'active' : ''}`}>
           <ChefHat className="w-4 h-4" />

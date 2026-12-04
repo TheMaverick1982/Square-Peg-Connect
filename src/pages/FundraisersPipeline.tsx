@@ -4,6 +4,7 @@ import { useLocationContext } from "@/lib/LocationContext";
 import { locations } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
 import { EditRequestButton } from "@/components/EditRequestButton";
+import { ReclassifySelect } from "@/components/ReclassifySelect";
 import { IntakeBySelect, IntakeByField } from "@/components/IntakeBySelect";
 import { emailToStore, askToEmailGuest } from "@/lib/leadEmail";
 import { EmailStoreButton } from "@/components/EmailStoreButton";
@@ -956,6 +957,7 @@ export default function FundraisersPipeline() {
               ) : (
                 <div className="space-y-8">
                 <EditRequestButton key={`edit-${viewingOrder.id}`} type="Fundraiser" id={viewingOrder.id} onSaved={() => { setViewingOrder(null); fetchOrders(); }} />
+                <ReclassifySelect key={`move-${viewingOrder.id}`} kind="fundraiser" id={viewingOrder.id} name={viewingOrder.name} onMoved={() => { setViewingOrder(null); fetchOrders(); }} />
 
                 <IntakeBySelect key={`intake-${viewingOrder.id}`} table="fundraisers" id={viewingOrder.id} />
 

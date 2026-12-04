@@ -25,7 +25,7 @@ export const locations: Location[] = [
   { id: "loc-11", name: "Food Truck", vendestaId: "ven-foodtruck-011", address: "", phone: "", email: "catering@squarepegpizzeria.com", timeZone: "America/New_York", isFoodTruck: true },
 ];
 
-/** Restaurants only (no food truck): dine-in forms like fundraisers, reservations, kids classes, and store metrics. */
+/** Restaurants only (no food truck): dine-in forms like fundraisers, reservations, pizza classes, and store metrics. */
 export const storeLocations: Location[] = locations.filter((l) => !l.isFoodTruck);
 
 export type CateringStatus = "Requested" | "Waiting on you" | "Waiting on the customer" | "Confirmed" | "Completed" | "Cancelled";

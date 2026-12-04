@@ -152,7 +152,7 @@ async function run(admin: any) {
 async function extractOutreach(lead: any, campaignName: string) {
   const fallback = { summary: String(lead.why_hot || '').slice(0, 200) || 'Positive reply', next_step: 'Reply and offer a quote' };
   if (!ANTHROPIC_API_KEY || !lead.why_hot) return fallback;
-  const prompt = `Square Peg Pizzeria (pizza restaurants in Connecticut and Florida; catering, fundraisers, large group reservations, kids pizza classes) emailed this person as cold outreach${campaignName ? ` (campaign: "${campaignName}")` : ''} and they replied positively.
+  const prompt = `Square Peg Pizzeria (pizza restaurants in Connecticut and Florida; catering, fundraisers, large group reservations, pizza making classes) emailed this person as cold outreach${campaignName ? ` (campaign: "${campaignName}")` : ''} and they replied positively.
 Reply with ONLY a JSON object:
 {
  "summary": one sentence (max 25 words): what they want,

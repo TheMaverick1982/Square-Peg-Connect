@@ -4,6 +4,7 @@ import { useLocationContext } from "@/lib/LocationContext";
 import { locations, type CateringStatus, type CateringOrder } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
 import { EditRequestButton } from "@/components/EditRequestButton";
+import { ReclassifySelect } from "@/components/ReclassifySelect";
 import { NewOrderExtras, blankNewOrderExtras } from "@/components/NewOrderExtras";
 import { uploadOrderFiles } from "@/lib/orderFiles";
 import { IntakeBySelect, IntakeByField } from "@/components/IntakeBySelect";
@@ -574,7 +575,7 @@ export default function CateringPipeline() {
                     <Label htmlFor="pickupTime">Pickup / ready time</Label>
                     <Input id="pickupTime" type="time" name="pickupTime" value={formData.pickupTime} onChange={handleFormChange} />
                   </div>
-                  <NewOrderExtras value={newExtras} onChange={setNewExtras} showDeposit />
+                  <NewOrderExtras value={newExtras} onChange={setNewExtras} showDeposit showEventType />
                   <IntakeByField value={newIntakeBy} onChange={setNewIntakeBy} />
                   <div className="grid gap-2">
                     <Label htmlFor="notes">Order Details / Notes</Label>
@@ -806,6 +807,7 @@ export default function CateringPipeline() {
                 </div>
 
                 <EditRequestButton key={`edit-${viewingOrder.id}`} type="Catering" id={viewingOrder.id} onSaved={() => { setViewingOrder(null); fetchOrders(); }} />
+                <ReclassifySelect key={`move-${viewingOrder.id}`} kind="catering" id={viewingOrder.id} name={viewingOrder.contactName} onMoved={() => { setViewingOrder(null); fetchOrders(); }} />
 
                 <IntakeBySelect key={`intake-${viewingOrder.id}`} table="catering_requests" id={viewingOrder.id} />
 

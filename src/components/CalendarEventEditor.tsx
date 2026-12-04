@@ -36,13 +36,13 @@ const CONFIG: Record<Exclude<CalendarType, "Entertainment">, { table: string; st
     { key: "email", label: "Email", kind: "email" }, { key: "phone", label: "Phone", kind: "text" },
     { key: "event_date", label: "Date", kind: "date" }, { key: "time_start", label: "Start time", kind: "time" }, { key: "time_finish", label: "End time", kind: "time" },
     { key: "guest_count", label: "Guests", kind: "number" }, { key: "location", label: "Location", kind: "location" },
-    { key: "event_type", label: "Type of event", kind: "eventType" }, { key: "status", label: "Status", kind: "status" }, { key: "notes", label: "Notes", kind: "textarea" },
+    { key: "status", label: "Status", kind: "status" }, { key: "notes", label: "Notes", kind: "textarea" },
   ] },
   KidsClass: { table: "kids_classes", statuses: BASIC_STATUSES, fields: [
     { key: "name", label: "Parent / guardian", kind: "text" }, { key: "organization", label: "Organization / school", kind: "text" },
     { key: "email", label: "Email", kind: "email" }, { key: "phone", label: "Phone", kind: "text" },
     { key: "event_date", label: "Date", kind: "date" }, { key: "time_start", label: "Start time", kind: "time" }, { key: "time_finish", label: "End time", kind: "time" },
-    { key: "guest_count", label: "Number of kids", kind: "number" }, { key: "location", label: "Location", kind: "location" },
+    { key: "guest_count", label: "Number of guests", kind: "number" }, { key: "location", label: "Location", kind: "location" },
     { key: "status", label: "Status", kind: "status" }, { key: "notes", label: "Notes", kind: "textarea" },
   ] },
   Catering: { table: "catering_requests", statuses: CATERING_STATUSES, fields: [

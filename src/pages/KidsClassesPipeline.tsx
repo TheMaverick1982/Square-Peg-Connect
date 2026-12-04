@@ -4,6 +4,7 @@ import { useLocationContext } from "@/lib/LocationContext";
 import { locations } from "@/lib/data";
 import { supabase } from "@/lib/supabase";
 import { EditRequestButton } from "@/components/EditRequestButton";
+import { ReclassifySelect } from "@/components/ReclassifySelect";
 import { IntakeBySelect, IntakeByField } from "@/components/IntakeBySelect";
 import { emailToStore, askToEmailGuest } from "@/lib/leadEmail";
 import { Button } from "@/components/ui/button";
@@ -197,7 +198,7 @@ export default function KidsClassesPipeline() {
       "Event Date", 
       "Start Time", 
       "End Time", 
-      "Kids", 
+      "Guests", 
       "Additional Staff Needed", 
       "Additional Staff Count", 
       "Email", 
@@ -708,7 +709,7 @@ export default function KidsClassesPipeline() {
     <div className="flex flex-col h-full space-y-6">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight">Kids Pizza Classes</h1>
+          <h1 className="text-3xl font-bold tracking-tight">Pizza Making Classes</h1>
           <p className="text-muted-foreground mt-1">Manage incoming class signup requests and internal staffing.</p>
         </div>
         
@@ -725,7 +726,7 @@ export default function KidsClassesPipeline() {
             <LinkIcon className="w-4 h-4" />
             Copy Link
           </Button>
-          <ShareFormDialog formTitle="Kids Pizza Classes Form" formPath="/public/kids-classes" />
+          <ShareFormDialog formTitle="Pizza Making Classes Form" formPath="/public/kids-classes" />
           <Button className="gap-2 shadow-sm" onClick={() => setIsAddSheetOpen(true)}>
             <Plus className="w-4 h-4" />
             New Class Signup
@@ -816,7 +817,7 @@ export default function KidsClassesPipeline() {
               <div className="col-span-2">Date & Time</div>
               <div className="col-span-2">Client / Org</div>
               <div className="col-span-2">Location</div>
-              <div className="col-span-2">Kids & Staffing</div>
+              <div className="col-span-2">Guests & Staffing</div>
               <div className="col-span-2">Contact</div>
               <div className="col-span-1">Status</div>
               <div className="col-span-1 text-right">Actions</div>
@@ -1128,7 +1129,7 @@ export default function KidsClassesPipeline() {
                         </div>
 
                         <div className="space-y-2">
-                          <Label>Number of Kids</Label>
+                          <Label>Number of Guests</Label>
                           <Input type="number" min="0" value={editFormData.guestCount} onChange={(e) => setEditFormData({...editFormData, guestCount: parseInt(e.target.value) || 0})} />
                         </div>
 
@@ -1208,6 +1209,7 @@ export default function KidsClassesPipeline() {
                   <>
                     <div className="space-y-6">
                       <EditRequestButton key={`edit-${viewingOrder.id}`} type="KidsClass" id={viewingOrder.id} onSaved={() => { setViewingOrder(null); fetchOrders(); }} />
+                      <ReclassifySelect key={`move-${viewingOrder.id}`} kind="kids_class" id={viewingOrder.id} name={viewingOrder.name} onMoved={() => { setViewingOrder(null); fetchOrders(); }} />
 
                       <IntakeBySelect key={`intake-${viewingOrder.id}`} table="kids_classes" id={viewingOrder.id} />
                       <div className="grid grid-cols-2 gap-6 bg-muted/10 p-5 rounded-xl border border-border/50">
@@ -1252,7 +1254,7 @@ export default function KidsClassesPipeline() {
                       </div>
 
                       <div className="space-y-4">
-                        <h3 className="text-sm font-semibold border-b pb-2">Class Timing & Kids</h3>
+                        <h3 className="text-sm font-semibold border-b pb-2">Class Timing & Guests</h3>
                         <div className="grid grid-cols-2 gap-4">
                            <div>
                              <Label className="text-xs text-muted-foreground block">Time</Label>
@@ -1261,7 +1263,7 @@ export default function KidsClassesPipeline() {
                              </div>
                            </div>
                            <div>
-                             <Label className="text-xs text-muted-foreground block">Number of Kids</Label>
+                             <Label className="text-xs text-muted-foreground block">Number of Guests</Label>
                              <div className="text-sm font-medium flex items-center gap-1.5">
                                <Users className="w-4 h-4 text-muted-foreground" />
                                {viewingOrder.guestCount}
@@ -1453,7 +1455,7 @@ export default function KidsClassesPipeline() {
       <Sheet open={isAddSheetOpen} onOpenChange={setIsAddSheetOpen}>
         <SheetContent className="sm:max-w-md w-full overflow-y-auto border-l-0 shadow-2xl">
           <SheetHeader className="pb-6 border-b mb-6">
-            <SheetTitle>New Kids Pizza Class</SheetTitle>
+            <SheetTitle>New Pizza Making Class</SheetTitle>
             <SheetDescription>Manually enter a class signup into the system.</SheetDescription>
           </SheetHeader>
 
@@ -1553,7 +1555,7 @@ export default function KidsClassesPipeline() {
               </div>
 
               <div className="space-y-2">
-                <Label>Number of Kids</Label>
+                <Label>Number of Guests</Label>
                 <Input type="number" min="0" value={addFormData.guestCount} onChange={(e) => setAddFormData({...addFormData, guestCount: parseInt(e.target.value) || 0})} />
               </div>
 
@@ -1634,7 +1636,7 @@ export default function KidsClassesPipeline() {
       <Dialog open={isExportDialogOpen} onOpenChange={setIsExportDialogOpen}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Export Kids Pizza Classes</DialogTitle>
+            <DialogTitle>Export Pizza Making Classes</DialogTitle>
             <DialogDescription>
               Select a date range to export, or leave blank to export all matching your current location filters.
             </DialogDescription>

@@ -76,7 +76,7 @@ export function EventEmailsButton() {
           <DialogTitle>Daily & confirmed event emails</DialogTitle>
           <DialogDescription>
             Every morning at 8am Eastern, each store gets its own "Today at…" email, and the people below get one all-stores email.
-            When a catering order, fundraiser, large reservation or kids class is marked Confirmed, its store and the people below get the details right away.
+            When a catering order, fundraiser, large reservation or pizza class is marked Confirmed, its store and the people below get the details right away.
           </DialogDescription>
         </DialogHeader>
 

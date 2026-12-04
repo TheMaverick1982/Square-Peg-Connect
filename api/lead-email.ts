@@ -1,4 +1,4 @@
-// Vercel serverless function: emails for catering orders, Tuesday fundraisers, large reservations and kids pizza classes.
+// Vercel serverless function: emails for catering orders, Tuesday fundraisers, large reservations and pizza making classes.
 //  - mode "new"   (public forms): the team + the assigned store hear about a request saved in the last 15 minutes, once.
 //  - mode "store" (signed-in team member): (re)sends one request's details to its store, with any attachments.
 //  - mode "guest" (signed-in team member): emails the guest that their booking is confirmed, with the store's details.
@@ -37,7 +37,7 @@ const KINDS: Record<Kind, { table: string; label: string; page: string; color: s
   catering: { table: 'catering_requests', label: 'Catering Request', page: 'catering', color: '#16a34a' },
   fundraiser: { table: 'fundraisers', label: 'Tuesday Fundraiser Request', page: 'tuesday-fundraisers', color: '#db2777' },
   large_reservation: { table: 'large_reservations', label: 'Large Reservation Request', page: 'large-reservations', color: '#2563eb' },
-  kids_class: { table: 'kids_classes', label: 'Private Kids Pizza Class Request', page: 'kids-classes', color: '#ca8a04' },
+  kids_class: { table: 'kids_classes', label: 'Private Pizza Making Class Request', page: 'kids-classes', color: '#ca8a04' },
 };
 
 const json = (status: number, body: unknown) =>
@@ -65,10 +65,10 @@ function render(kind: Kind, r: any, mode: 'new' | 'store' | 'confirmed') {
     ? `<tr><td style="padding:5px 12px 5px 0;color:#6b7280;white-space:nowrap;vertical-align:top">${label}</td><td style="padding:5px 0;font-weight:bold">${esc(value)}</td></tr>` : '';
   const heading = mode === 'new' ? `New ${k.label}` : mode === 'confirmed' ? `✅ ${k.label.replace(/ Request$/, '')} confirmed` : `${k.label.replace(/ Request$/, '')} details`;
   const intro = mode === 'confirmed'
-    ? `This ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private kids pizza class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || 'an unassigned store')}</b> was just marked <b>Confirmed</b>. Please add it to your schedule.`
+    ? `This ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private pizza making class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || 'an unassigned store')}</b> was just marked <b>Confirmed</b>. Please add it to your schedule.`
     : mode === 'new'
     ? `A new request came in for <b>${esc(store?.name || 'an unassigned store')}</b> and was added to Connect as <b>${esc(r.status || 'Requested')}</b>.`
-    : `Here are the details for this ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private kids pizza class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || '')}</b>.`;
+    : `Here are the details for this ${({ catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large reservation', kids_class: 'private pizza making class' } as Record<Kind, string>)[kind]} at <b>${esc(store?.name || '')}</b>.`;
   const html = `<div style="font-family:Arial,Helvetica,sans-serif;max-width:600px;margin:0 auto;padding:24px;color:#111827;line-height:1.5">
     <div style="text-align:center;margin-bottom:16px"><img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height:70px" /></div>
     <div style="height:4px;background:${k.color};border-radius:2px;margin:0 0 14px"></div>
@@ -79,7 +79,7 @@ function render(kind: Kind, r: any, mode: 'new' | 'store' | 'confirmed') {
       ${row('Event type', r.event_type)}
       ${row('Date', longDate(r.event_date))}
       ${row(kind === 'catering' ? 'Pickup / ready time' : 'Time', time)}
-      ${row(kind === 'kids_class' ? 'Number of kids' : 'Guests', r.guest_count)}
+      ${row(kind === 'kids_class' ? 'Number of guests' : 'Guests', r.guest_count)}
       ${row('Order preference', r.order_preference)}
       ${row('Name', r.name)}
       ${row(kind === 'catering' ? 'Company / event' : 'Organization', org)}
@@ -115,7 +115,7 @@ function render(kind: Kind, r: any, mode: 'new' | 'store' | 'confirmed') {
 const REPLY_TO = 'catering@squarepegpizzeria.com';
 // Guests see the restaurant's name as the sender (same sending address).
 const GUEST_FROM = `Square Peg Pizzeria <${(FROM.match(/<([^>]+)>/) || [])[1] || FROM}>`;
-const NOUN: Record<Kind, string> = { catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large group reservation', kids_class: 'private kids pizza class' };
+const NOUN: Record<Kind, string> = { catering: 'catering order', fundraiser: 'Tuesday fundraiser', large_reservation: 'large group reservation', kids_class: 'private pizza making class' };
 
 function renderGuest(kind: Kind, r: any) {
   const store = STORES[r.location];
@@ -141,7 +141,7 @@ function renderGuest(kind: Kind, r: any) {
         ${row(isCatering ? (delivery ? 'Delivery time' : 'Pickup time') : 'Time', time)}
         ${row(isCatering ? 'Order' : '', isCatering ? r.order_preference : '')}
         ${row('Event', r.event_type)}
-        ${row(kind === 'kids_class' ? 'Number of kids' : 'Guests', r.guest_count)}
+        ${row(kind === 'kids_class' ? 'Number of guests' : 'Guests', r.guest_count)}
         ${r.requires_room ? row('Private room', 'Requested') : ''}
         ${row('Order total', isCatering ? money(r.quote_total) : '')}
         ${row('Deposit', deposit ? `${deposit}${r.deposit_paid ? ' (received, thank you)' : ' (due)'}` : '')}
@@ -295,9 +295,9 @@ async function buildDay(admin: any, day: string) {
   for (const r of lr.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.large_reservation.color, label: 'Large Reservation',
     title: r.organization || r.name, time: [time12(r.time_start), time12(r.time_finish)].filter(Boolean).join(' – '),
     lines: [['Guests', r.guest_count], ['Event', r.event_type], ['Private room', r.requires_room ? 'Yes' : ''], ['Order', r.order_preference], ...contact(r)], notes: r.notes });
-  for (const r of kc.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.kids_class.color, label: 'Kids Pizza Class',
+  for (const r of kc.data || []) add(r.location, { sort: t24(r.time_start), color: KINDS.kids_class.color, label: 'Pizza Making Class',
     title: r.organization || r.name, time: [time12(r.time_start), time12(r.time_finish)].filter(Boolean).join(' – '),
-    lines: [['Kids', r.guest_count], ['Event', r.event_type], ['Private room', r.requires_room ? 'Yes' : ''], ...contact(r)], notes: r.notes });
+    lines: [['Guests', r.guest_count], ['Event', r.event_type], ['Private room', r.requires_room ? 'Yes' : ''], ...contact(r)], notes: r.notes });
   for (const r of se.data || []) if (!/cancel/i.test(r.status || '')) add(r.location, { sort: '99:98', color: '#7c3aed', label: 'Store Event',
     title: r.organization || r.name, lines: [['Status', r.status], ...contact(r)], notes: r.notes });
   for (const r of ent.data || []) { const t = entertainmentOn(r, day); if (t) add(r.location_id, { sort: '98:00', color: '#0891b2', label: 'Entertainment', title: r.title, time: t, lines: [], notes: r.details }); }

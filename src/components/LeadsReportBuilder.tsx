@@ -14,7 +14,7 @@ type Kind = "catering" | "fundraiser" | "large_reservation" | "kids_class";
 const KINDS: { key: Kind; table: string; label: string; softDelete: boolean }[] = [
   { key: "catering", table: "catering_requests", label: "Catering", softDelete: false },
   { key: "large_reservation", table: "large_reservations", label: "Large Reservations", softDelete: true },
-  { key: "kids_class", table: "kids_classes", label: "Kids Pizza Classes", softDelete: true },
+  { key: "kids_class", table: "kids_classes", label: "Pizza Making Classes", softDelete: true },
   { key: "fundraiser", table: "fundraisers", label: "Tuesday Fundraisers", softDelete: true },
 ];
 const kindLabel = (k: Kind) => KINDS.find((x) => x.key === k)!.label;
@@ -123,7 +123,7 @@ export function LeadsReportBuilder() {
     <Card>
       <CardHeader>
         <CardTitle>Leads & bookings report</CardTitle>
-        <CardDescription>Catering, large reservations, kids pizza classes and Tuesday fundraisers. Booked = Confirmed or Completed.</CardDescription>
+        <CardDescription>Catering, large reservations, pizza making classes and Tuesday fundraisers. Booked = Confirmed or Completed.</CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="flex flex-wrap gap-2 items-center">

@@ -14,7 +14,7 @@ const TABLE: Record<Exclude<CalendarType, "Entertainment" | "StoreEvent">, strin
 };
 
 /**
- * "Edit date, time & details" for a catering order, fundraiser, large reservation or kids class.
+ * "Edit date, time & details" for a catering order, fundraiser, large reservation or pizza class.
  * Opens an inline editor (same one the Master Calendar uses) and calls onSaved after saving.
  */
 export function EditRequestButton({ type, id, onSaved }: { type: keyof typeof TABLE; id: string | number; onSaved: () => void }) {

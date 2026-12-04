@@ -24,7 +24,7 @@ type Customer = {
 
 const money = (n: number) => "$" + Number(n || 0).toLocaleString("en-US", { maximumFractionDigits: 0 });
 const KIND_LABEL: Record<string, string> = {
-  catering: "Catering", fundraiser: "Fundraiser", large_reservation: "Large reservation", kids_class: "Kids class",
+  catering: "Catering", fundraiser: "Fundraiser", large_reservation: "Large reservation", kids_class: "Pizza class",
   email: "Email", note: "Note", existing_customer: "Existing customer", other: "Other", outreach: "Explee",
 };
 const KIND_COLOR: Record<string, string> = {
@@ -37,7 +37,7 @@ const PIPELINE: Record<string, { table: string; org: string; guests: boolean; la
   catering: { table: "catering_requests", org: "company", guests: true, label: "Catering Orders" },
   fundraiser: { table: "fundraisers", org: "organization", guests: false, label: "Tuesday Fundraisers" },
   large_reservation: { table: "large_reservations", org: "organization", guests: true, label: "Large Reservations" },
-  kids_class: { table: "kids_classes", org: "organization", guests: true, label: "Kids Pizza Classes" },
+  kids_class: { table: "kids_classes", org: "organization", guests: true, label: "Pizza Making Classes" },
 };
 const storeFromText = (s?: string | null) => {
   const t = String(s || "").toLowerCase();
@@ -56,7 +56,7 @@ export default function Customers() {
     <div className="flex flex-col h-full space-y-6">
       <div>
         <h1 className="text-3xl font-bold tracking-tight">Customers</h1>
-        <p className="text-muted-foreground mt-1">Everyone who has asked about catering, fundraisers, reservations or kids classes, with their history and totals.</p>
+        <p className="text-muted-foreground mt-1">Everyone who has asked about catering, fundraisers, reservations or pizza classes, with their history and totals.</p>
       </div>
       <Tabs defaultValue={["inbox", "explee"].includes(new URLSearchParams(window.location.search).get("tab") || "") ? new URLSearchParams(window.location.search).get("tab")! : "customers"}>
         <TabsList>
