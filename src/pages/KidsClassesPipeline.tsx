@@ -1164,8 +1164,9 @@ export default function KidsClassesPipeline() {
                         )}
                       </div>
 
-                      {(editFormData.locationId === "loc-7" || editFormData.locationId === "loc-5") && (
-                        <div className="grid gap-4 bg-muted/20 p-4 rounded-lg border text-sm">
+                      {/* Deposit for every class; the room question only at stores with a private room. */}
+                      <div className="grid gap-4 bg-muted/20 p-4 rounded-lg border text-sm">
+                        {(editFormData.locationId === "loc-7" || editFormData.locationId === "loc-5") && (
                           <div className="flex items-center justify-between">
                             <Label className="font-semibold text-foreground">
                               {editFormData.locationId === "loc-7" ? "Banquet Room Required?" : "Private Dining Room Required?"}
@@ -1175,8 +1176,8 @@ export default function KidsClassesPipeline() {
                               onCheckedChange={(checked) => setEditFormData({...editFormData, requiresRoom: checked})}
                             />
                           </div>
-                          
-                          <div className="flex items-center justify-between pt-2 border-t border-border/50">
+                        )}
+                        <div className="flex items-center justify-between">
                             <Label className="font-semibold text-foreground">Deposit Paid?</Label>
                             <Switch 
                               checked={editFormData.depositPaid} 
@@ -1190,7 +1191,6 @@ export default function KidsClassesPipeline() {
                             </div>
                           )}
                         </div>
-                      )}
 
                       <div className="space-y-2">
                         <Label>Notes & Requests</Label>
@@ -1272,18 +1272,18 @@ export default function KidsClassesPipeline() {
                         </div>
                       </div>
 
-                      {(viewingOrder.locationId === "loc-7" || viewingOrder.locationId === "loc-5") && (
+                      {(
                         <div className="space-y-4">
-                          <h3 className="text-sm font-semibold border-b pb-2">Room & Deposit</h3>
+                          <h3 className="text-sm font-semibold border-b pb-2">{(viewingOrder.locationId === "loc-7" || viewingOrder.locationId === "loc-5") ? "Room & Deposit" : "Deposit"}</h3>
                           <div className="grid grid-cols-2 gap-4">
-                            <div>
+                            {(viewingOrder.locationId === "loc-7" || viewingOrder.locationId === "loc-5") && <div>
                               <Label className="text-xs text-muted-foreground block">
                                 {viewingOrder.locationId === "loc-7" ? "Banquet Room Required" : "Private Dining Required"}
                               </Label>
                               <div className="text-sm font-medium">
                                 {viewingOrder.requiresRoom ? "Yes" : "No"}
                               </div>
-                            </div>
+                            </div>}
                             <div>
                               <Label className="text-xs text-muted-foreground block">Deposit Status</Label>
                               <div className="text-sm font-medium">
@@ -1590,8 +1590,9 @@ export default function KidsClassesPipeline() {
               )}
             </div>
 
-            {(addFormData.locationId === "loc-7" || addFormData.locationId === "loc-5") && (
-              <div className="grid gap-4 bg-muted/20 p-4 rounded-lg border text-sm">
+            {/* Deposit for every class; the room question only at stores with a private room. */}
+            <div className="grid gap-4 bg-muted/20 p-4 rounded-lg border text-sm">
+              {(addFormData.locationId === "loc-7" || addFormData.locationId === "loc-5") && (
                 <div className="flex items-center justify-between">
                   <Label className="font-semibold text-foreground">
                     {addFormData.locationId === "loc-7" ? "Banquet Room Required?" : "Private Dining Room Required?"}
@@ -1601,8 +1602,8 @@ export default function KidsClassesPipeline() {
                     onCheckedChange={(checked) => setAddFormData({...addFormData, requiresRoom: checked})}
                   />
                 </div>
-                
-                <div className="flex items-center justify-between pt-2 border-t border-border/50">
+              )}
+              <div className="flex items-center justify-between">
                   <Label className="font-semibold text-foreground">Deposit Paid?</Label>
                   <Switch 
                     checked={addFormData.depositPaid} 
@@ -1616,7 +1617,6 @@ export default function KidsClassesPipeline() {
                   </div>
                 )}
               </div>
-            )}
 
             <IntakeByField value={newIntakeBy} onChange={setNewIntakeBy} />
 
