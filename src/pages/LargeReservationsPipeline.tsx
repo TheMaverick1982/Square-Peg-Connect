@@ -53,6 +53,8 @@ export interface LargeReservationOrder {
   status: "Requested" | "Confirmed" | "Completed" | "Cancelled";
   totalSales: number;
   requiresRoom?: boolean;
+  depositRequired?: boolean;
+  depositInvoiced?: boolean;
   depositPaid?: boolean;
   depositAmount?: number;
   heardAboutUs?: string;
@@ -101,7 +103,7 @@ export default function LargeReservationsPipeline() {
     name: "", email: "", phone: "", organization: "", notes: "", 
     locationId: "", eventDate: new Date(), timeStart: "", timeFinish: "", 
     guestCount: 0, additionalStaffNeeded: false, additionalStaffCount: 0,
-    requiresRoom: false, depositPaid: false, depositAmount: 0
+    requiresRoom: false, depositRequired: false, depositInvoiced: false, depositPaid: false, depositAmount: 0
   });
   const [isUpdating, setIsUpdating] = useState(false);
 
@@ -113,7 +115,7 @@ export default function LargeReservationsPipeline() {
   const [addFormData, setAddFormData] = useState({
     name: "", email: "", phone: "", organization: "", notes: "", locationId: "",
     timeStart: "", timeFinish: "", guestCount: 0, additionalStaffNeeded: false, additionalStaffCount: 0,
-    requiresRoom: false, depositPaid: false, depositAmount: 0
+    requiresRoom: false, depositRequired: false, depositInvoiced: false, depositPaid: false, depositAmount: 0
   });
   const [addFormDate, setAddFormDate] = useState<Date | undefined>(undefined);
 
@@ -159,6 +161,8 @@ export default function LargeReservationsPipeline() {
         status: row.status as "Requested" | "Confirmed" | "Completed" | "Cancelled",
         totalSales: parseFloat(row.total_sales || 0),
         requiresRoom: row.requires_room || false,
+        depositRequired: !!(row.deposit_required || row.deposit_paid || Number(row.deposit_amount) > 0),
+        depositInvoiced: row.deposit_invoiced || false,
         depositPaid: row.deposit_paid || false,
         depositAmount: parseFloat(row.deposit_amount || 0),
         heardAboutUs: row.heard_about_us || "",
@@ -367,8 +371,10 @@ export default function LargeReservationsPipeline() {
         additional_staff_needed: editFormData.additionalStaffNeeded,
         additional_staff_count: editFormData.additionalStaffCount,
         requires_room: editFormData.requiresRoom,
-        deposit_paid: editFormData.depositPaid,
-        deposit_amount: editFormData.depositAmount
+        deposit_required: editFormData.depositRequired,
+        deposit_invoiced: editFormData.depositRequired && editFormData.depositInvoiced,
+        deposit_paid: editFormData.depositRequired && editFormData.depositPaid,
+        deposit_amount: editFormData.depositRequired && editFormData.depositPaid ? editFormData.depositAmount : null
       })
       .eq('id', viewingOrder.id);
 
@@ -394,8 +400,10 @@ export default function LargeReservationsPipeline() {
       additionalStaffNeeded: editFormData.additionalStaffNeeded,
       additionalStaffCount: editFormData.additionalStaffCount,
       requiresRoom: editFormData.requiresRoom,
-      depositPaid: editFormData.depositPaid,
-      depositAmount: editFormData.depositAmount
+      depositRequired: editFormData.depositRequired,
+      depositInvoiced: editFormData.depositRequired && editFormData.depositInvoiced,
+      depositPaid: editFormData.depositRequired && editFormData.depositPaid,
+      depositAmount: editFormData.depositRequired && editFormData.depositPaid ? editFormData.depositAmount : 0
     };
 
     setOrders(orders.map(o => o.id === viewingOrder.id ? updatedOrder : o));
@@ -443,8 +451,10 @@ export default function LargeReservationsPipeline() {
       additional_staff_needed: addFormData.additionalStaffNeeded,
       additional_staff_count: addFormData.additionalStaffCount,
       requires_room: addFormData.requiresRoom,
-      deposit_paid: addFormData.depositPaid,
-      deposit_amount: addFormData.depositAmount,
+      deposit_required: addFormData.depositRequired,
+      deposit_invoiced: addFormData.depositRequired && addFormData.depositInvoiced,
+      deposit_paid: addFormData.depositRequired && addFormData.depositPaid,
+      deposit_amount: addFormData.depositRequired && addFormData.depositPaid ? addFormData.depositAmount : null,
       event_type: newExtras.eventType || null,
       paid_by_invoice: newExtras.paidByInvoice,
       status: 'Confirmed'
@@ -500,6 +510,8 @@ export default function LargeReservationsPipeline() {
         additionalStaffNeeded: data.additional_staff_needed || false,
         additionalStaffCount: data.additional_staff_count || 0,
         requiresRoom: data.requires_room || false,
+        depositRequired: data.deposit_required || false,
+        depositInvoiced: data.deposit_invoiced || false,
         depositPaid: data.deposit_paid || false,
         depositAmount: parseFloat(data.deposit_amount || 0),
         eventType: data.event_type || undefined,
@@ -510,7 +522,7 @@ export default function LargeReservationsPipeline() {
         createdAt: data.created_at,
       }].sort((a, b) => parseSafeDate(a.eventDate).getTime() - parseSafeDate(b.eventDate).getTime()));
       setIsAddSheetOpen(false);
-      setAddFormData({ name: "", email: "", phone: "", organization: "", notes: "", locationId: "", timeStart: "", timeFinish: "", guestCount: 0, additionalStaffNeeded: false, additionalStaffCount: 0, requiresRoom: false, depositPaid: false, depositAmount: 0 });
+      setAddFormData({ name: "", email: "", phone: "", organization: "", notes: "", locationId: "", timeStart: "", timeFinish: "", guestCount: 0, additionalStaffNeeded: false, additionalStaffCount: 0, requiresRoom: false, depositRequired: false, depositInvoiced: false, depositPaid: false, depositAmount: 0 });
       setAddFormDate(undefined);
     }
   };
@@ -1046,6 +1058,8 @@ export default function LargeReservationsPipeline() {
                           additionalStaffNeeded: viewingOrder.additionalStaffNeeded,
                           additionalStaffCount: viewingOrder.additionalStaffCount,
                           requiresRoom: viewingOrder.requiresRoom || false,
+                          depositRequired: viewingOrder.depositRequired || false,
+                          depositInvoiced: viewingOrder.depositInvoiced || false,
                           depositPaid: viewingOrder.depositPaid || false,
                           depositAmount: viewingOrder.depositAmount || 0
                         });
@@ -1202,13 +1216,20 @@ export default function LargeReservationsPipeline() {
                           </div>
                           
                           <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                            <Label className="font-semibold text-foreground">Deposit Paid?</Label>
-                            <Switch 
-                              checked={editFormData.depositPaid} 
-                              onCheckedChange={(checked) => setEditFormData({...editFormData, depositPaid: checked})}
-                            />
+                            <Label className="font-semibold text-foreground">Deposit for event?</Label>
+                            <Switch checked={!!editFormData.depositRequired} onCheckedChange={(checked) => setEditFormData({...editFormData, depositRequired: checked})} />
                           </div>
-                          {editFormData.depositPaid && (
+                          {editFormData.depositRequired && (<>
+                            <div className="flex items-center justify-between">
+                              <Label className="text-foreground">Deposit invoiced?</Label>
+                              <Switch checked={!!editFormData.depositInvoiced} onCheckedChange={(checked) => setEditFormData({...editFormData, depositInvoiced: checked})} />
+                            </div>
+                            <div className="flex items-center justify-between">
+                              <Label className="text-foreground">Deposit paid?</Label>
+                              <Switch checked={!!editFormData.depositPaid} onCheckedChange={(checked) => setEditFormData({...editFormData, depositPaid: checked})} />
+                            </div>
+                          </>)}
+                          {editFormData.depositRequired && editFormData.depositPaid && (
                             <div className="space-y-2">
                               <Label>Deposit Amount ($)</Label>
                               <Input type="number" step="0.01" min="0" value={editFormData.depositAmount} onChange={(e) => setEditFormData({...editFormData, depositAmount: parseFloat(e.target.value) || 0})} />
@@ -1310,15 +1331,23 @@ export default function LargeReservationsPipeline() {
                               </div>
                             </div>
                             <div>
-                              <Label className="text-xs text-muted-foreground block">Deposit Status</Label>
-                              <div className="text-sm font-medium">
-                                {viewingOrder.depositPaid ? (
-                                  <span className="text-green-600">Paid (${viewingOrder.depositAmount})</span>
-                                ) : (
-                                  <span className="text-muted-foreground">Pending / Not Paid</span>
-                                )}
-                              </div>
+                              <Label className="text-xs text-muted-foreground block">Deposit for event</Label>
+                              <div className="text-sm font-medium">{viewingOrder.depositRequired ? "Yes" : "No"}</div>
                             </div>
+                            {viewingOrder.depositRequired && (<>
+                              <div>
+                                <Label className="text-xs text-muted-foreground block">Deposit invoiced</Label>
+                                <div className="text-sm font-medium">{viewingOrder.depositInvoiced ? "Yes" : <span className="text-amber-600">Not yet</span>}</div>
+                              </div>
+                              <div>
+                                <Label className="text-xs text-muted-foreground block">Deposit paid</Label>
+                                <div className="text-sm font-medium">
+                                  {viewingOrder.depositPaid
+                                    ? <span className="text-green-600">Yes{viewingOrder.depositAmount ? ` ($${viewingOrder.depositAmount})` : ""}</span>
+                                    : <span className="text-amber-600">Not yet</span>}
+                                </div>
+                              </div>
+                            </>)}
                           </div>
                         </div>
                       )}
@@ -1642,13 +1671,20 @@ export default function LargeReservationsPipeline() {
                 </div>
                 
                 <div className="flex items-center justify-between pt-2 border-t border-border/50">
-                  <Label className="font-semibold text-foreground">Deposit Paid?</Label>
-                  <Switch 
-                    checked={addFormData.depositPaid} 
-                    onCheckedChange={(checked) => setAddFormData({...addFormData, depositPaid: checked})}
-                  />
+                  <Label className="font-semibold text-foreground">Deposit for event?</Label>
+                  <Switch checked={!!addFormData.depositRequired} onCheckedChange={(checked) => setAddFormData({...addFormData, depositRequired: checked})} />
                 </div>
-                {addFormData.depositPaid && (
+                {addFormData.depositRequired && (<>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-foreground">Deposit invoiced?</Label>
+                    <Switch checked={!!addFormData.depositInvoiced} onCheckedChange={(checked) => setAddFormData({...addFormData, depositInvoiced: checked})} />
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <Label className="text-foreground">Deposit paid?</Label>
+                    <Switch checked={!!addFormData.depositPaid} onCheckedChange={(checked) => setAddFormData({...addFormData, depositPaid: checked})} />
+                  </div>
+                </>)}
+                {addFormData.depositRequired && addFormData.depositPaid && (
                   <div className="space-y-2">
                     <Label>Deposit Amount ($)</Label>
                     <Input type="number" step="0.01" min="0" value={addFormData.depositAmount} onChange={(e) => setAddFormData({...addFormData, depositAmount: parseFloat(e.target.value) || 0})} />
