@@ -15,7 +15,7 @@ const SECTIONS: { kind: LeadKind; label: string; page: string }[] = [
 ];
 
 /** "Reclassify": move a request to another section (it's removed from this one, so it never shows up twice). */
-export function ReclassifySelect({ kind, id, name, onMoved }: { kind: LeadKind; id: string | number; name?: string; onMoved: () => void }) {
+export function ReclassifySelect({ kind, id, name, onMoved, stayHere }: { kind: LeadKind; id: string | number; name?: string; onMoved: () => void; stayHere?: boolean }) {
   const { toast } = useToast();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
@@ -33,7 +33,7 @@ export function ReclassifySelect({ kind, id, name, onMoved }: { kind: LeadKind; 
     }
     toast({ title: `Moved to ${target.label}`, description: `${name || "The request"} is no longer in ${here.label}.` });
     onMoved();
-    navigate(target.page);
+    if (!stayHere) navigate(target.page);
   };
 
   return (

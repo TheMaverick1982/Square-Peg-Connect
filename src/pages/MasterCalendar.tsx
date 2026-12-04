@@ -9,6 +9,13 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { CalendarEventEditor } from "@/components/CalendarEventEditor";
+import { ReclassifySelect } from "@/components/ReclassifySelect";
+import type { LeadKind } from "@/lib/leadEmail";
+
+// Calendar types that can be moved between sections with Reclassify.
+const RECLASSIFY_KIND: Record<string, LeadKind | undefined> = {
+  Catering: "catering", LargeReservation: "large_reservation", KidsClass: "kids_class", Fundraiser: "fundraiser",
+};
 import { eventTypeStyle } from "@/lib/eventTypes";
 
 // Catering, fundraisers, large reservations and pizza classes show on the calendar once they're Confirmed
@@ -445,6 +452,16 @@ export default function MasterCalendar() {
                 />
               ) : (
               <div className="py-6 space-y-6">
+                {RECLASSIFY_KIND[viewingEvent.type] && viewingEvent.originalData?.id != null && (
+                  <ReclassifySelect
+                    key={`move-${viewingEvent.id}`}
+                    kind={RECLASSIFY_KIND[viewingEvent.type]!}
+                    id={viewingEvent.originalData.id}
+                    name={viewingEvent.originalData.name}
+                    stayHere
+                    onMoved={() => { setViewingEvent(null); setReloadKey((k) => k + 1); }}
+                  />
+                )}
                 <div className="grid grid-cols-2 gap-6 bg-muted/10 p-5 rounded-xl border border-border/50">
                   {viewingEvent.status && (
                     <div>
