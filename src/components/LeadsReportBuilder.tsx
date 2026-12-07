@@ -22,8 +22,10 @@ const storeName = (id: string) => locations.find((l) => l.id === id)?.name || (i
 
 type Row = {
   kind: Kind; store: string; created: string; eventDate: string; name: string; org: string; email: string; phone: string;
-  status: string; source: string; told: string; intake: string; guests: string; revenue: number; booked: boolean;
+  status: string; source: string; told: string; intake: string; guests: string; revenue: number; booked: boolean; channel: string;
 };
+// Same groups as the weekly email.
+const CHANNELS = ["Website", "Explee", "Toast invoice", "Entered by team"];
 
 const ymd = (d: Date) => format(d, "yyyy-MM-dd");
 const PRESETS: Record<string, { label: string; range: () => [string, string] }> = {
@@ -47,6 +49,7 @@ export function LeadsReportBuilder() {
   const [store, setStore] = useState<string>(selectedLocationId || "all");
   const [type, setType] = useState<string>("all");
   const [source, setSource] = useState<string>("all");
+  const [channel, setChannel] = useState<string>("all");
 
   const { data: rows = [], isLoading, error } = useQuery({
     queryKey: ["leads-report-builder"],
@@ -54,6 +57,8 @@ export function LeadsReportBuilder() {
       const { data: team } = await supabase.from("employee_profiles").select("name,email");
       const names = new Map<string, string>();
       for (const t of team || []) { const e = String(t.email || "").trim().toLowerCase(); if (e && !names.has(e)) names.set(e, t.name && !/@/.test(t.name) ? t.name : e); }
+      const { data: outreach } = await supabase.from("outreach_leads").select("email").eq("source", "explee");
+      const expleeEmails = new Set((outreach || []).map((o: any) => String(o.email || "").trim().toLowerCase()).filter(Boolean));
       const out: Row[] = [];
       for (const k of KINDS) {
         let q = supabase.from(k.table).select("*");
@@ -64,11 +69,14 @@ export function LeadsReportBuilder() {
           const booked = ["Confirmed", "Completed"].includes(r.status);
           const revenue = k.key === "catering" ? (booked ? Number(r.quote_total) || 0 : 0) : r.status === "Cancelled" ? 0 : Number(r.total_sales) || 0;
           const intake = String(r.intake_by || "").trim().toLowerCase();
+          const src = String(r.lead_source || "");
+          const channel = /^explee/i.test(src) || expleeEmails.has(String(r.email || "").trim().toLowerCase()) ? "Explee"
+            : /toast invoice/i.test(src) ? "Toast invoice" : intake ? "Entered by team" : "Website";
           out.push({
             kind: k.key, store: r.location || "", created: r.created_at ? ymd(new Date(r.created_at)) : "", eventDate: String(r.event_date || "").slice(0, 10),
             name: r.name || "", org: r.company || r.organization || "", email: r.email || "", phone: r.phone || "", status: r.status || "",
             source: r.lead_source || (r.heard_about_us ? `Told us: ${r.heard_about_us}` : "Unknown"), told: r.heard_about_us || "",
-            intake: intake ? names.get(intake) || intake : "Web lead", guests: r.guest_count != null ? String(r.guest_count) : "", revenue, booked,
+            intake: intake ? names.get(intake) || intake : "Web lead", channel, guests: r.guest_count != null ? String(r.guest_count) : "", revenue, booked,
           });
         }
       }
@@ -78,8 +86,8 @@ export function LeadsReportBuilder() {
 
   const inScope = useMemo(() => rows.filter((r) => {
     const d = basis === "created" ? r.created : r.eventDate;
-    return d && d >= from && d <= to && (store === "all" || r.store === store) && (type === "all" || r.kind === type);
-  }), [rows, basis, from, to, store, type]);
+    return d && d >= from && d <= to && (store === "all" || r.store === store) && (type === "all" || r.kind === type) && (channel === "all" || r.channel === channel);
+  }), [rows, basis, from, to, store, type, channel]);
   const sources = useMemo(() => Array.from(new Set(inScope.map((r) => r.source))).sort(), [inScope]);
   const list = useMemo(() => inScope.filter((r) => source === "all" || r.source === source)
     .sort((a, b) => (basis === "created" ? a.created.localeCompare(b.created) : a.eventDate.localeCompare(b.eventDate))), [inScope, source, basis]);
@@ -93,9 +101,9 @@ export function LeadsReportBuilder() {
   };
 
   const exportCsv = () => {
-    const headers = ["Type", "Store", "Came in", "Event date", "Name", "Company / organization", "Email", "Phone", "Guests", "Status", "Source", "Told us", "Intake by", "Revenue"];
+    const headers = ["Type", "Channel", "Store", "Came in", "Event date", "Name", "Company / organization", "Email", "Phone", "Guests", "Status", "Source", "Told us", "Intake by", "Revenue"];
     const cell = (v: unknown) => `"${String(v ?? "").replace(/"/g, '""')}"`;
-    const csv = [headers, ...list.map((r) => [kindLabel(r.kind), storeName(r.store), r.created, r.eventDate, r.name, r.org, r.email, r.phone, r.guests, r.status, r.source, r.told, r.intake, r.revenue || ""])]
+    const csv = [headers, ...list.map((r) => [kindLabel(r.kind), r.channel, storeName(r.store), r.created, r.eventDate, r.name, r.org, r.email, r.phone, r.guests, r.status, r.source, r.told, r.intake, r.revenue || ""])]
       .map((row) => row.map(cell).join(",")).join("\n");
     const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8;" }));
     const a = document.createElement("a");
@@ -146,6 +154,10 @@ export function LeadsReportBuilder() {
             <SelectTrigger className="w-48"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All types</SelectItem>{KINDS.map((k) => <SelectItem key={k.key} value={k.key}>{k.label}</SelectItem>)}</SelectContent>
           </Select>
+          <Select value={channel} onValueChange={setChannel}>
+            <SelectTrigger className="w-44"><SelectValue /></SelectTrigger>
+            <SelectContent><SelectItem value="all">All channels</SelectItem>{CHANNELS.map((c) => <SelectItem key={c} value={c}>{c}</SelectItem>)}</SelectContent>
+          </Select>
           <Select value={sources.includes(source) ? source : "all"} onValueChange={setSource}>
             <SelectTrigger className="w-56"><SelectValue /></SelectTrigger>
             <SelectContent><SelectItem value="all">All lead sources</SelectItem>{sources.map((s) => <SelectItem key={s} value={s}>{s}</SelectItem>)}</SelectContent>
@@ -162,6 +174,7 @@ export function LeadsReportBuilder() {
               ))}
             </div>
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+              <Table title="By channel (website, Explee, Toast, team)" rows={groupBy((r) => r.channel)} />
               <Table title="By type" rows={groupBy((r) => kindLabel(r.kind))} />
               <Table title="Where leads came from" rows={groupBy((r) => r.source)} />
               {store === "all" && <Table title="By store" rows={groupBy((r) => storeName(r.store))} />}

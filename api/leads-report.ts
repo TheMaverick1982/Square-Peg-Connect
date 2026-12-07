@@ -38,7 +38,10 @@ const KINDS: { key: Kind; table: string; label: string; softDelete: boolean }[] 
   { key: 'kids', table: 'kids_classes', label: 'Pizza Making Classes', softDelete: true },
 ];
 
-type Lead = { kind: Kind; store: string; created: string; who: string; eventDate: string; source: string; said: string; status: string; intake: string };
+type Lead = { kind: Kind; store: string; created: string; who: string; eventDate: string; source: string; said: string; status: string; intake: string; channel: Channel };
+// Where a lead came from, at a glance.
+const CHANNELS = ['Website', 'Explee', 'Toast invoice', 'Entered by team'] as const;
+type Channel = typeof CHANNELS[number];
 type Sale = { kind: Kind; store: string; amount: number; who: string; eventDate: string };
 // Other things happening that week (no leads/revenue): marketing campaigns and entertainment. store '' = all stores.
 type Happening = { kind: 'marketing' | 'entertainment'; store: string; who: string; eventDate: string; endDate?: string };
@@ -89,6 +92,15 @@ async function loadData(admin: any, w: ReturnType<typeof weeks>) {
     if (e && !names.has(e)) names.set(e, t.name && !/@/.test(t.name) ? String(t.name) : e);
   }
   const intakeOf = (v: unknown) => { const e = String(v || '').trim().toLowerCase(); return e ? names.get(e) || e : 'Web lead'; };
+  // People who replied to Explee outreach count as Explee even when they book through the website.
+  const { data: outreach } = await admin.from('outreach_leads').select('email').eq('source', 'explee');
+  const expleeEmails = new Set((outreach || []).map((o: any) => String(o.email || '').trim().toLowerCase()).filter(Boolean));
+  const channelOf = (r: any): Channel => {
+    const src = String(r.lead_source || '');
+    if (/^explee/i.test(src) || expleeEmails.has(String(r.email || '').trim().toLowerCase())) return 'Explee';
+    if (/toast invoice/i.test(src)) return 'Toast invoice';
+    return String(r.intake_by || '').trim() ? 'Entered by team' : 'Website';
+  };
   // A little slack on created_at so store-time days near midnight are covered; exact filtering happens below.
   const fromTs = new Date(`${addDays(w.prevStart, -1)}T00:00:00Z`).toISOString();
   const toTs = new Date(`${addDays(w.end, 2)}T00:00:00Z`).toISOString();
@@ -104,6 +116,7 @@ async function loadData(admin: any, w: ReturnType<typeof weeks>) {
       const lead: Lead = {
         kind: k.key, store: r.location || '', created: day, who: whoOf(k.key, r), eventDate: r.event_date || '',
         source: r.lead_source || '', said: r.heard_about_us || '', status: r.status || '', intake: intakeOf(r.intake_by),
+        channel: channelOf(r),
       };
       if (day >= w.start && day <= w.end) leads.push(lead);
       else if (day >= w.prevStart && day <= w.prevEnd) prevLeads.push(lead);
@@ -203,13 +216,37 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
       ${rows || `<tr>${td('<span style="color:#6b7280">No leads in either ${unit}.</span>', 'left')}</tr>`}</table>`;
   }
 
-  // 3) Where leads came from
+  // 3) Where leads came from: channel totals (with last period and how many booked), by store, then the detail.
+  const booked = (arr: Lead[]) => arr.filter((l) => ['Confirmed', 'Completed'].includes(l.status)).length;
+  const chRows = CHANNELS.map((c) => {
+    const cur = leads.filter((l) => l.channel === c), was = prev.filter((l) => l.channel === c);
+    if (!cur.length && !was.length) return '';
+    return `<tr>${td(esc(c), 'left', true)}${KINDS.map((k) => td(String(count(cur, k.key)))).join('')}${td(`<b>${cur.length}</b>`)}${td(String(was.length))}${td(change(cur.length, was.length))}${td(`${booked(cur)}${cur.length ? ` <span style="color:#6b7280">(${Math.round((booked(cur) / cur.length) * 100)}%)</span>` : ''}`)}</tr>`;
+  }).join('');
+  const channels = `<h3 style="font-size:16px;margin:0 0 8px">Where this ${unit}'s leads came from</h3>
+    ${chRows ? `<table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Pizza classes')}${th('Total')}${th(`Last ${unit}`)}${th('Change')}${th('Booked')}</tr>${chRows}
+      <tr style="background:#f9fafb">${td('Total', 'left', true)}${KINDS.map((k) => td(String(count(leads, k.key)), 'right', true)).join('')}${td(String(leads.length), 'right', true)}${td(String(prev.length), 'right', true)}${td(change(leads.length, prev.length))}${td(String(booked(leads)), 'right', true)}</tr></table>
+    <div style="font-size:11px;color:#6b7280;margin:0 0 18px">Website = submitted on a website form. Explee = replied to Explee outreach (even if they then booked on the website). Toast invoice = forwarded Toast invoice. Entered by team = added in Connect by a team member (phone, email, walk-in). Booked = Confirmed or Completed so far.</div>`
+    : `<p style="color:#6b7280;margin:0 0 24px">No leads this ${unit}.</p>`}`;
+
+  let channelByStore = '';
+  if (!storeId && leads.length) {
+    const ids = [...STORES.map((x) => x.id), ...Array.from(new Set(leads.map((l) => l.store))).filter((id) => !STORES.some((x) => x.id === id))];
+    const rows = ids.map((id) => {
+      const mine = leads.filter((l) => l.store === id);
+      if (!mine.length) return '';
+      return `<tr>${td(esc(storeName(id)), 'left', true)}${CHANNELS.map((c) => { const n = mine.filter((l) => l.channel === c).length; return td(n ? String(n) : '<span style="color:#d1d5db">0</span>'); }).join('')}${td(`<b>${mine.length}</b>`)}</tr>`;
+    }).join('');
+    channelByStore = `<h3 style="font-size:16px;margin:0 0 8px">Where leads came from, by store</h3>
+      <table style="width:100%;border-collapse:collapse;margin:0 0 24px"><tr>${th('Store', 'left')}${CHANNELS.map((c) => th(c)).join('')}${th('Total')}</tr>${rows}</table>`;
+  }
+
   const bySource = new Map<string, number>();
   for (const l of leads) bySource.set(sourceOf(l), (bySource.get(sourceOf(l)) || 0) + 1);
   const sourceRows = [...bySource.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => `<tr>${td(esc(s), 'left')}${td(String(n), 'right', true)}</tr>`).join('');
-  const sources = `<h3 style="font-size:16px;margin:0 0 8px">Where this ${unit}'s leads came from</h3>
-    ${sourceRows ? `<table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('Source', 'left')}${th('Leads')}</tr>${sourceRows}</table>
-    <div style="font-size:11px;color:#6b7280;margin:0 0 24px">Source comes from the link they used (ad, Google, email campaign tag). "Told us" is their answer to "How did you hear about us?" when no link source was recorded.</div>` : `<p style="color:#6b7280;margin:0 0 24px">No leads this ${unit}.</p>`}`;
+  const sources = `${channels}${channelByStore}${sourceRows ? `<h3 style="font-size:16px;margin:0 0 8px">Source details</h3>
+    <table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('Source', 'left')}${th('Leads')}</tr>${sourceRows}</table>
+    <div style="font-size:11px;color:#6b7280;margin:0 0 24px">For website leads, this comes from the link they used (Google, a Meta ad, an email campaign tag). "Told us" is their answer to "How did you hear about us?" when no link source was recorded.</div>` : ''}`;
 
   // 4) Every lead this week, grouped by type with a tally, showing both dates
   const kindLabel = (k: Kind) => KINDS.find((x) => x.key === k)!.label;
@@ -217,7 +254,7 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
   const leadRow = (l: Lead) => `<tr>
       ${td(esc(short(l.created)), 'left')}${td(l.eventDate ? esc(short(String(l.eventDate).slice(0, 10))) : '—', 'left')}${storeId ? '' : td(esc(storeName(l.store)), 'left')}
       ${td(esc(l.who), 'left')}${td(esc(l.intake), 'left')}${td(esc(l.status || '—'), 'left')}
-      ${td(`${esc(l.source || '—')}${l.said ? `<div style="font-size:12px;color:#6b7280">Told us: ${esc(l.said)}</div>` : ''}`, 'left')}</tr>`;
+      ${td(`<b>${esc(l.channel)}</b>${l.source && l.channel === 'Website' ? `<div style="font-size:12px">${esc(l.source)}</div>` : ''}${l.said ? `<div style="font-size:12px;color:#6b7280">Told us: ${esc(l.said)}</div>` : ''}`, 'left')}</tr>`;
   const groups = KINDS.map((k) => {
     const list = leads.filter((l) => l.kind === k.key).sort((a, b) => a.created.localeCompare(b.created));
     if (!list.length) return '';
