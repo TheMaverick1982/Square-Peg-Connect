@@ -84,6 +84,27 @@ export function LeadsReportBuilder() {
     },
   });
 
+  // Explee outreach: positive replies (from the Explee follow-ups list) vs. what they booked.
+  const { data: replies = [] } = useQuery({
+    queryKey: ["leads-report-explee"],
+    queryFn: async () => {
+      const { data } = await supabase.from("outreach_leads").select("replied_at,created_at,status,booked_at").eq("source", "explee").limit(5000);
+      return (data || []).map((o: any) => ({ day: (o.replied_at || o.created_at) ? ymd(new Date(o.replied_at || o.created_at)) : "", booked: o.status === "booked" }));
+    },
+  });
+  const explee = useMemo(() => {
+    const inRange = replies.filter((x) => x.day && x.day >= from && x.day <= to);
+    // Bookings from Explee people in this view (same dates, store and type filters; any channel filter ignored).
+    const booked = rows.filter((r) => {
+      const d = basis === "created" ? r.created : r.eventDate;
+      return r.channel === "Explee" && r.booked && d && d >= from && d <= to && (store === "all" || r.store === store) && (type === "all" || r.kind === type);
+    });
+    return {
+      replies: inRange.length, booked: booked.length, revenue: booked.reduce((a, r) => a + r.revenue, 0),
+      allReplies: replies.length, allBooked: replies.filter((x) => x.booked).length,
+    };
+  }, [replies, rows, basis, from, to, store, type]);
+
   const inScope = useMemo(() => rows.filter((r) => {
     const d = basis === "created" ? r.created : r.eventDate;
     return d && d >= from && d <= to && (store === "all" || r.store === store) && (type === "all" || r.kind === type) && (channel === "all" || r.channel === channel);
@@ -180,6 +201,23 @@ export function LeadsReportBuilder() {
               {store === "all" && <Table title="By store" rows={groupBy((r) => storeName(r.store))} />}
               <Table title="Intake by" rows={groupBy((r) => r.intake)} />
             </div>
+            {(explee.allReplies > 0 || explee.booked > 0) && (
+              <div className="border rounded-lg p-3 bg-muted/20">
+                <div className="text-sm font-semibold mb-2">Explee outreach</div>
+                <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+                  {[
+                    ["Positive replies", String(explee.replies)],
+                    ["Booked", String(explee.booked)],
+                    ["Reply to booking", pct(explee.booked, explee.replies)],
+                    ["Revenue from Explee", money(explee.revenue)],
+                    ["All time", `${explee.allBooked} of ${explee.allReplies} booked (${pct(explee.allBooked, explee.allReplies)})`],
+                  ].map(([l, v]) => (
+                    <div key={l}><div className="text-xs text-muted-foreground">{l}</div><div className={l === "All time" ? "text-sm font-semibold pt-1" : "text-xl font-bold"}>{v}</div></div>
+                  ))}
+                </div>
+                <div className="text-xs text-muted-foreground mt-2">Replies by the date they replied; bookings by the date chosen above. Booked = Confirmed or Completed, including Explee people who booked through the website.</div>
+              </div>
+            )}
             <div className="text-xs text-muted-foreground">
               Revenue counts confirmed/completed catering totals and the sales entered for reservations, classes and fundraisers. Use Export CSV for every lead in this view.
             </div>

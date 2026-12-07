@@ -93,7 +93,8 @@ async function loadData(admin: any, w: ReturnType<typeof weeks>) {
   }
   const intakeOf = (v: unknown) => { const e = String(v || '').trim().toLowerCase(); return e ? names.get(e) || e : 'Web lead'; };
   // People who replied to Explee outreach count as Explee even when they book through the website.
-  const { data: outreach } = await admin.from('outreach_leads').select('email').eq('source', 'explee');
+  const { data: outreach } = await admin.from('outreach_leads').select('email,replied_at,created_at,status').eq('source', 'explee');
+  const replyDays = (outreach || []).map((o: any) => ({ day: (o.replied_at || o.created_at) ? nyYmd(new Date(o.replied_at || o.created_at)) : '', booked: o.status === 'booked' }));
   const expleeEmails = new Set((outreach || []).map((o: any) => String(o.email || '').trim().toLowerCase()).filter(Boolean));
   const channelOf = (r: any): Channel => {
     const src = String(r.lead_source || '');
@@ -159,7 +160,12 @@ async function loadData(admin: any, w: ReturnType<typeof weeks>) {
     const time = new Date(e.start_date).toLocaleTimeString('en-US', { timeZone: TZ, hour: 'numeric', minute: '2-digit' });
     for (const d of dates) happenings.push({ kind: 'entertainment', store: e.location_id || '', who: `${e.title || 'Entertainment'} · ${time}`, eventDate: d });
   }
-  return { leads, prevLeads, sales, happenings };
+  const explee = {
+    replies: replyDays.filter((x: any) => x.day >= w.start && x.day <= w.end).length,
+    prevReplies: replyDays.filter((x: any) => x.day >= w.prevStart && x.day <= w.prevEnd).length,
+    allReplies: replyDays.length, allBooked: replyDays.filter((x: any) => x.booked).length,
+  };
+  return { leads, prevLeads, sales, happenings, explee };
 }
 
 const sourceOf = (l: Lead) => l.source || (l.said ? `Told us: ${l.said}` : 'Unknown');
@@ -244,7 +250,12 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
   const bySource = new Map<string, number>();
   for (const l of leads) bySource.set(sourceOf(l), (bySource.get(sourceOf(l)) || 0) + 1);
   const sourceRows = [...bySource.entries()].sort((a, b) => b[1] - a[1]).map(([s, n]) => `<tr>${td(esc(s), 'left')}${td(String(n), 'right', true)}</tr>`).join('');
-  const sources = `${channels}${channelByStore}${sourceRows ? `<h3 style="font-size:16px;margin:0 0 8px">Source details</h3>
+  const ex = data.explee;
+  const exBooked = leads.filter((l) => l.channel === 'Explee' && ['Confirmed', 'Completed'].includes(l.status)).length;
+  const expleeBox = !storeId && ex.allReplies ? `<div style="border:1px solid #e5e7eb;border-radius:8px;padding:10px 14px;margin:0 0 24px;font-size:14px;background:#f9fafb">
+      <b>Explee outreach:</b> ${ex.replies} positive repl${ex.replies === 1 ? 'y' : 'ies'} this ${unit} (last ${unit}: ${ex.prevReplies}) · ${exBooked} Explee lead${exBooked === 1 ? '' : 's'} booked this ${unit}
+      <div style="color:#6b7280;font-size:12px;margin-top:2px">All time: ${ex.allBooked} of ${ex.allReplies} positive replies have booked (${Math.round((ex.allBooked / ex.allReplies) * 100)}%).</div></div>` : '';
+  const sources = `${channels}${expleeBox}${channelByStore}${sourceRows ? `<h3 style="font-size:16px;margin:0 0 8px">Source details</h3>
     <table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('Source', 'left')}${th('Leads')}</tr>${sourceRows}</table>
     <div style="font-size:11px;color:#6b7280;margin:0 0 24px">For website leads, this comes from the link they used (Google, a Meta ad, an email campaign tag). "Told us" is their answer to "How did you hear about us?" when no link source was recorded.</div>` : ''}`;
 
