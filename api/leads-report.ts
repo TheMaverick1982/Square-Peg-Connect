@@ -38,7 +38,7 @@ const KINDS: { key: Kind; table: string; label: string; softDelete: boolean }[] 
   { key: 'kids', table: 'kids_classes', label: 'Pizza Making Classes', softDelete: true },
 ];
 
-type Lead = { kind: Kind; store: string; created: string; who: string; eventDate: string; source: string; said: string; status: string; intake: string; channel: Channel };
+type Lead = { kind: Kind; store: string; created: string; who: string; eventDate: string; source: string; said: string; status: string; intake: string; channel: Channel; revenue: number };
 // Where a lead came from, at a glance.
 const CHANNELS = ['Website', 'Explee', 'Toast invoice', 'Entered by team'] as const;
 type Channel = typeof CHANNELS[number];
@@ -117,7 +117,7 @@ async function loadData(admin: any, w: ReturnType<typeof weeks>) {
       const lead: Lead = {
         kind: k.key, store: r.location || '', created: day, who: whoOf(k.key, r), eventDate: r.event_date || '',
         source: r.lead_source || '', said: r.heard_about_us || '', status: r.status || '', intake: intakeOf(r.intake_by),
-        channel: channelOf(r),
+        channel: channelOf(r), revenue: revenueOf(k.key, r),
       };
       if (day >= w.start && day <= w.end) leads.push(lead);
       else if (day >= w.prevStart && day <= w.prevEnd) prevLeads.push(lead);
@@ -227,12 +227,13 @@ function render(w: ReturnType<typeof weeks>, data: Awaited<ReturnType<typeof loa
   const chRows = CHANNELS.map((c) => {
     const cur = leads.filter((l) => l.channel === c), was = prev.filter((l) => l.channel === c);
     if (!cur.length && !was.length) return '';
-    return `<tr>${td(esc(c), 'left', true)}${KINDS.map((k) => td(String(count(cur, k.key)))).join('')}${td(`<b>${cur.length}</b>`)}${td(String(was.length))}${td(change(cur.length, was.length))}${td(`${booked(cur)}${cur.length ? ` <span style="color:#6b7280">(${Math.round((booked(cur) / cur.length) * 100)}%)</span>` : ''}`)}</tr>`;
+    const amt = cur.reduce((a, l) => a + l.revenue, 0);
+    return `<tr>${td(esc(c), 'left', true)}${KINDS.map((k) => td(String(count(cur, k.key)))).join('')}${td(`<b>${cur.length}</b>`)}${td(String(was.length))}${td(change(cur.length, was.length))}${td(`${booked(cur)}${cur.length ? ` <span style="color:#6b7280">(${Math.round((booked(cur) / cur.length) * 100)}%)</span>` : ''}`)}${td(amt ? money(amt) : '<span style="color:#9ca3af">—</span>')}</tr>`;
   }).join('');
   const channels = `<h3 style="font-size:16px;margin:0 0 8px">Where this ${unit}'s leads came from</h3>
-    ${chRows ? `<table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Pizza classes')}${th('Total')}${th(`Last ${unit}`)}${th('Change')}${th('Booked')}</tr>${chRows}
-      <tr style="background:#f9fafb">${td('Total', 'left', true)}${KINDS.map((k) => td(String(count(leads, k.key)), 'right', true)).join('')}${td(String(leads.length), 'right', true)}${td(String(prev.length), 'right', true)}${td(change(leads.length, prev.length))}${td(String(booked(leads)), 'right', true)}</tr></table>
-    <div style="font-size:11px;color:#6b7280;margin:0 0 18px">Website = submitted on a website form. Explee = replied to Explee outreach (even if they then booked on the website). Toast invoice = forwarded Toast invoice. Entered by team = added in Connect by a team member (phone, email, walk-in). Booked = Confirmed or Completed so far.</div>`
+    ${chRows ? `<table style="width:100%;border-collapse:collapse;margin:0 0 6px"><tr>${th('', 'left')}${th('Catering')}${th('Fundraisers')}${th('Large res.')}${th('Pizza classes')}${th('Total')}${th(`Last ${unit}`)}${th('Change')}${th('Booked')}${th('Amount')}</tr>${chRows}
+      <tr style="background:#f9fafb">${td('Total', 'left', true)}${KINDS.map((k) => td(String(count(leads, k.key)), 'right', true)).join('')}${td(String(leads.length), 'right', true)}${td(String(prev.length), 'right', true)}${td(change(leads.length, prev.length))}${td(String(booked(leads)), 'right', true)}${td(money(leads.reduce((a, l) => a + l.revenue, 0)), 'right', true)}</tr></table>
+    <div style="font-size:11px;color:#6b7280;margin:0 0 18px">Website = submitted on a website form. Explee = replied to Explee outreach (even if they then booked on the website). Toast invoice = forwarded Toast invoice. Entered by team = added in Connect by a team member (phone, email, walk-in). Booked = Confirmed or Completed so far. Amount = the order totals / sales entered for these leads so far.</div>`
     : `<p style="color:#6b7280;margin:0 0 24px">No leads this ${unit}.</p>`}`;
 
   let channelByStore = '';

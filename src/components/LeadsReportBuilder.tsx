@@ -142,6 +142,10 @@ export function LeadsReportBuilder() {
             {data.length ? data.map((d) => (
               <tr key={d.k} className="border-b last:border-0"><td className="p-2 font-medium">{d.k}</td><td className="p-2 text-right">{d.leads}</td><td className="p-2 text-right">{d.booked}</td><td className="p-2 text-right">{pct(d.booked, d.leads)}</td><td className="p-2 text-right">{d.revenue ? money(d.revenue) : "—"}</td></tr>
             )) : <tr><td className="p-3 text-muted-foreground" colSpan={5}>Nothing in this range.</td></tr>}
+            {data.length > 1 && (() => {
+              const t = data.reduce((acc, d) => ({ leads: acc.leads + d.leads, booked: acc.booked + d.booked, revenue: acc.revenue + d.revenue }), { leads: 0, booked: 0, revenue: 0 });
+              return <tr className="border-t-2 bg-muted/30 font-semibold"><td className="p-2">Total</td><td className="p-2 text-right">{t.leads}</td><td className="p-2 text-right">{t.booked}</td><td className="p-2 text-right">{pct(t.booked, t.leads)}</td><td className="p-2 text-right">{t.revenue ? money(t.revenue) : "—"}</td></tr>;
+            })()}
           </tbody>
         </table>
       </div>

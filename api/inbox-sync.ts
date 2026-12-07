@@ -215,19 +215,47 @@ async function syncExplee(admin: any) {
       // Explee leads stay in the Explee list until they book; the customer record is made when they do.
       const days = Math.max(0, Math.min(14, Number(ai.follow_up_days ?? 1) || 1));
       const followUp = new Date(Date.now() + days * 86400000).toISOString().slice(0, 10);
-      const { error } = await admin.from('outreach_leads').insert({
+      const { data: inserted, error } = await admin.from('outreach_leads').insert({
         source: 'explee', external_id: String(l.person_id), campaign_id: l.campaign_id ?? null, campaign_name: campaignName || null,
         name: l.name, email: l.email ? String(l.email).toLowerCase() : null, phone, job_title: l.job_title, company: l.company_name,
         company_domain: l.company_domain, linkedin_url: l.linkedin_url, reply: l.why_hot, replied_at: l.replied_at || l.became_hot_at,
         ai, customer_id: null, status: 'new', follow_up_on: followUp,
-      });
+      }).select('id,email,phone,replied_at').single();
       if (error) continue;
       added++;
+      await markIfAlreadyBooked(admin, inserted).catch(() => {});
     }
     if (!res.has_more) break;
     offset = Number(res.next_offset ?? offset + leads.length);
   }
   return { ok: true, added };
+}
+
+/**
+ * Explee replies can reach Connect after the person already booked (the sync runs later, or they booked first
+ * through the website). If a booking with the same email or phone was made on/after their reply, mark the lead
+ * Booked right away. Bookings from before the reply were existing customers, so they are not credited to Explee.
+ */
+async function markIfAlreadyBooked(admin: any, lead: any) {
+  if (!lead?.id || !lead.replied_at) return;
+  const email = String(lead.email || '').trim().toLowerCase();
+  const digits = String(lead.phone || '').replace(/\D/g, '').slice(-10);
+  const since = new Date(new Date(lead.replied_at).getTime() - 86400000).toISOString();
+  const tables = [['catering_requests', false], ['large_reservations', true], ['kids_classes', true], ['fundraisers', true]] as const;
+  for (const [table, soft] of tables) {
+    const base = () => { let q = admin.from(table).select('id,email,phone,status,created_at').gte('created_at', since).neq('status', 'Cancelled').order('created_at').limit(50); return soft ? q.is('deleted_at', null) : q; };
+    const [byEmail, byPhone] = await Promise.all([
+      email ? base().ilike('email', email) : Promise.resolve({ data: [] }),
+      digits.length === 10 ? base().ilike('phone', `%${digits.slice(-4)}%`) : Promise.resolve({ data: [] }),
+    ]);
+    const hit = [...(byEmail.data || []), ...(byPhone.data || [])].find((r: any) =>
+      (email && String(r.email || '').trim().toLowerCase() === email) ||
+      (digits.length === 10 && String(r.phone || '').replace(/\D/g, '').slice(-10) === digits));
+    if (hit) {
+      await admin.from('outreach_leads').update({ status: 'booked', booked_at: hit.created_at, booked_ref: `${table}:${hit.id}` }).eq('id', lead.id);
+      return;
+    }
+  }
 }
 
 export async function GET(request: Request): Promise<Response> {
