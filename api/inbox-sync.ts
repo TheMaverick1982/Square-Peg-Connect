@@ -515,6 +515,9 @@ async function handleInbound(request: Request): Promise<Response> {
       } else if (!r.time_start && inv.order_time) patch.time_start = inv.order_time;
       if (!r[S.org] && inv.company) patch[S.org] = inv.company;
       if (!String(r.notes || '').includes(line)) patch.notes = `${r.notes ? `${r.notes}\n` : ''}${line}`;
+      // An invoice means the order is booked: move it to Confirmed (the store and hr@ get the usual emails).
+      // Completed and Cancelled are left alone.
+      if (!['Confirmed', 'Completed', 'Cancelled'].includes(String(r.status || ''))) patch.status = 'Confirmed';
       row = await writeRow(admin, S.table, patch, r.id);
       action = 'Updated';
     } else {
@@ -545,7 +548,8 @@ async function handleInbound(request: Request): Promise<Response> {
     await sendMail(replyTo, `${action} in Connect: ${row.name} · ${S.label} · ${row.event_date}`, `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;line-height:1.5;color:#111827">
       <p><b>${action}</b> ${esc(row.name)} ${action === 'Added' ? 'to' : 'in'} <b>${esc(S.label)}</b> (${esc(storeName)}, ${esc(row.event_date)}${(row.pickup_time || row.time_start) ? ` at ${esc(row.pickup_time || row.time_start)}` : ''}).</p>
       <p style="color:#374151">${esc(line)}</p>
-      ${action === 'Added' ? '<p style="color:#374151">It was added as <b>Confirmed</b>, so the store and hr@ got the details. If it belongs in another section, open it and use <b>Reclassify</b>.</p>' : ''}
+      ${action === 'Added' ? '<p style="color:#374151">It was added as <b>Confirmed</b>, so the store and hr@ got the details. If it belongs in another section, open it and use <b>Reclassify</b>.</p>'
+        : `<p style="color:#374151">Status: <b>${esc(row.status)}</b>${existing && existing.row.status !== row.status ? ` (was ${esc(existing.row.status)}, so the store and hr@ got the details)` : ''}.</p>`}
       ${!location && action === 'Added' ? '<p style="color:#b45309">Connect couldn\'t tell which store this is for. Open it and set the location.</p>' : ''}
       <p><a href="${APP_URL}/${S.page}" style="background:#1f2937;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open ${esc(S.label)}</a></p>
     </div>`);
