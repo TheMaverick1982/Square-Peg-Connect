@@ -2,7 +2,10 @@
 // matches them to customers, and puts them in the "Inbox review" list in Connect. It never sends, moves or deletes mail.
 // GET  ?key=INBOX_SYNC_SECRET  (scheduled, e.g. every 10 minutes from Supabase)
 // POST (signed-in team member) → "Check now" button.
+// POST from Resend (svix-* headers) → an email arrived at the Connect inbox address (Toast invoices forwarded by
+//      the team); see handleInbound below.
 import { createClient } from '@supabase/supabase-js';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export const maxDuration = 60;
 
@@ -239,6 +242,7 @@ export async function GET(request: Request): Promise<Response> {
 
 export async function POST(request: Request): Promise<Response> {
   if (!SECRET_KEY) return json(500, { error: 'Not configured.' });
+  if (request.headers.get('svix-id')) return handleInbound(request);
   const admin = createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
   const { data: caller } = await admin.auth.getUser(token);
@@ -253,4 +257,302 @@ export async function POST(request: Request): Promise<Response> {
   }
   const result = await run(admin);
   return json(result.error ? 500 : 200, result);
+}
+
+// ======================================================================================================
+// Forwarded Toast invoices → Connect
+// Resend receives mail for the Connect inbox address and calls this with an "email.received" webhook.
+// Accepted senders: active team members (a manual forward) or Toast itself (a Gmail auto-forward filter),
+// and only when SPF or DKIM passed. Toast invoices are read by AI, matched to an existing catering order /
+// large reservation / pizza class (invoice #, then email + date, then name + date) or added as a new one,
+// and the forwarder gets a short "here's what I did" reply.
+// ======================================================================================================
+const RESEND_API_KEY = process.env.RESEND_API_KEY || '';
+const RESEND_WEBHOOK_SECRET = process.env.RESEND_WEBHOOK_SECRET || '';
+// Reading received mail needs a Full access key; sending keys can't. Kept separate from the sending key.
+const RESEND_RECEIVING_KEY = process.env.RESEND_RECEIVING_KEY || RESEND_API_KEY;
+const FROM = process.env.REPORT_FROM || 'Square Peg Connect <connect@updates.squarepegpizzeria.com>';
+const APP_URL = 'https://connect.squarepegpizzeria.com';
+const TEAM_INBOX = 'catering@squarepegpizzeria.com';
+const STORE_LIST: { id: string; name: string }[] = [
+  { id: 'loc-1', name: 'Storrs' }, { id: 'loc-2', name: 'Vernon' }, { id: 'loc-3', name: 'Shelton' }, { id: 'loc-4', name: 'Preston' },
+  { id: 'loc-5', name: 'Glastonbury' }, { id: 'loc-6', name: 'East Hartford' }, { id: 'loc-7', name: 'Plainville' },
+  { id: 'loc-8', name: 'Delray Beach' }, { id: 'loc-9', name: 'Berlin' }, { id: 'loc-10', name: 'Bolton' }, { id: 'loc-11', name: 'Food Truck' },
+];
+const SECTIONS = {
+  catering: { table: 'catering_requests', label: 'Catering', page: 'catering', org: 'company', soft: false },
+  large_reservation: { table: 'large_reservations', label: 'Large Reservations', page: 'large-reservations', org: 'organization', soft: true },
+  kids_class: { table: 'kids_classes', label: 'Pizza Making Classes', page: 'kids-classes', org: 'organization', soft: true },
+} as const;
+type SectionKey = keyof typeof SECTIONS;
+const esc = (v: unknown) => String(v ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]!));
+const money = (n: unknown) => (n === null || n === undefined || n === '' || isNaN(Number(n)) ? '' : `$${Number(n).toFixed(2)}`);
+
+/** Svix signature check (Resend webhooks). */
+function verifySvix(body: string, h: Headers): boolean {
+  if (!RESEND_WEBHOOK_SECRET) return false;
+  const id = h.get('svix-id') || '', ts = h.get('svix-timestamp') || '', sigs = h.get('svix-signature') || '';
+  if (!id || !ts || !sigs || Math.abs(Date.now() / 1000 - Number(ts)) > 600) return false;
+  const key = Buffer.from(RESEND_WEBHOOK_SECRET.replace(/^whsec_/, ''), 'base64');
+  const expected = createHmac('sha256', key).update(`${id}.${ts}.${body}`).digest();
+  return sigs.split(' ').some((s) => {
+    const sig = Buffer.from(s.split(',')[1] || '', 'base64');
+    return sig.length === expected.length && timingSafeEqual(sig, expected);
+  });
+}
+
+async function resend(path: string) {
+  const res = await fetch(`https://api.resend.com${path}`, { headers: { authorization: `Bearer ${RESEND_RECEIVING_KEY}` } });
+  if (!res.ok) throw new Error(`Resend ${path}: ${res.status} ${await res.text().catch(() => '')}`.slice(0, 300));
+  return res.json();
+}
+async function sendMail(to: string[], subject: string, html: string) {
+  await fetch('https://api.resend.com/emails', {
+    method: 'POST', headers: { authorization: `Bearer ${RESEND_API_KEY}`, 'content-type': 'application/json' },
+    body: JSON.stringify({ from: FROM, to, subject, html }),
+  }).catch(() => {});
+}
+
+type Invoice = {
+  is_toast: boolean; kind: 'invoice' | 'receipt' | 'other';
+  customer_name: string | null; customer_email: string | null; customer_phone: string | null; company: string | null;
+  store: string | null; invoice_number: string | null; amount_due: number | null; total: number | null; paid: boolean;
+  due_date: string | null; order_date: string | null; order_time: string | null; fulfillment: 'pickup' | 'delivery' | 'dine-in' | null;
+  guest_count: number | null; items: { name: string; qty: number | null; amount: number | null; notes: string | null }[];
+  order_notes: string | null; pay_url: string | null; section: SectionKey;
+};
+
+async function readInvoice(subject: string, text: string): Promise<Invoice | null> {
+  if (!ANTHROPIC_API_KEY) return null;
+  const prompt = `This email was forwarded to Square Peg Pizzeria's order system. It is usually a Toast (toasttab.com) invoice or receipt for a catering order or a large party, possibly wrapped in a forwarding header ("---------- Forwarded message ---------" with From/Date/Subject/To lines). The customer is the person the original Toast email was sent TO (and is greeted "Hi <name>"), never Square Peg staff and never toasttab.com.
+
+Reply with ONLY a JSON object:
+{"is_toast": true if this is a Toast invoice or receipt,
+ "kind": "invoice" | "receipt" | "other",
+ "customer_name": full name or the greeting name, or null,
+ "customer_email": the original recipient's email, or null (never a toasttab.com or squarepegpizzeria.com address),
+ "customer_phone": or null,
+ "company": company / organization if shown, or null,
+ "store": the restaurant name as shown, e.g. "Square Peg Pizzeria Berlin", or null,
+ "invoice_number": e.g. "000643" or null,
+ "amount_due": number or null, "total": order total number or null,
+ "paid": true if the email says it was paid / is a payment receipt,
+ "due_date": "YYYY-MM-DD" or null,
+ "order_date": the order / event / pickup date "YYYY-MM-DD" (from "Order Summary" TIME), or null,
+ "order_time": "HH:MM" 24-hour, or null,
+ "fulfillment": "pickup" | "delivery" | "dine-in" | null,
+ "guest_count": number or null,
+ "items": [{"name": "...", "qty": number|null, "amount": number|null, "notes": "item notes or null"}],
+ "order_notes": any order-level notes or special instructions, or null,
+ "pay_url": the "View and pay this invoice" link if present, or null,
+ "section": "large_reservation" if this is a dine-in party at the restaurant, "kids_class" if it is a pizza making class, otherwise "catering"}
+
+Subject: ${subject}
+
+${text.slice(0, 12000)}`;
+  try {
+    const res = await fetch('https://api.anthropic.com/v1/messages', {
+      method: 'POST',
+      headers: { 'x-api-key': ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+      body: JSON.stringify({ model: ANTHROPIC_MODEL, max_tokens: 1200, messages: [{ role: 'user', content: prompt }] }),
+    });
+    const data = await res.json();
+    const out = String(data?.content?.[0]?.text || '');
+    const j = JSON.parse(out.slice(out.indexOf('{'), out.lastIndexOf('}') + 1));
+    if (!SECTIONS[j.section as SectionKey]) j.section = 'catering';
+    j.items = Array.isArray(j.items) ? j.items : [];
+    const email = String(j.customer_email || '').trim().toLowerCase();
+    j.customer_email = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && !/toasttab\.com|squarepegpizzeria\.com/.test(email) ? email : null;
+    return j as Invoice;
+  } catch { return null; }
+}
+
+const storeFrom = (s?: string | null) => {
+  const t = String(s || '').toLowerCase();
+  return STORE_LIST.find((x) => t.includes(x.name.toLowerCase()))?.id || null;
+};
+
+/** Insert/update, dropping any column the table doesn't have yet. */
+async function writeRow(admin: any, table: string, row: Record<string, unknown>, id?: string) {
+  let r = { ...row };
+  for (let i = 0; i < 8; i++) {
+    const q = id ? admin.from(table).update(r).eq('id', id).select('*').single() : admin.from(table).insert(r).select('*').single();
+    const { data, error } = await q;
+    if (!error) return data;
+    const m = /column "?([a-z_]+)"? .*does not exist|Could not find the '([a-z_]+)' column/i.exec(error.message || '');
+    const col = m?.[1] || m?.[2];
+    if (!col || !(col in r)) throw new Error(error.message);
+    delete r[col];
+  }
+  throw new Error('Could not save.');
+}
+
+async function findExisting(admin: any, inv: Invoice): Promise<{ section: SectionKey; row: any } | null> {
+  const keys = Object.keys(SECTIONS) as SectionKey[];
+  const q = (k: SectionKey) => { let x = admin.from(SECTIONS[k].table).select('*'); if (SECTIONS[k].soft) x = x.is('deleted_at', null); return x; };
+  // 1) same Toast invoice number
+  if (inv.invoice_number) for (const k of keys) {
+    const { data, error } = await q(k).eq('invoice_number', inv.invoice_number).limit(1);
+    if (!error && data?.[0]) return { section: k, row: data[0] };
+  }
+  // 2) same email + date, 3) same email within two weeks of the date, 4) same name + date
+  const near = (rows: any[]) => rows.filter((r) => r.status !== 'Cancelled').sort((a, b) =>
+    Math.abs(Date.parse(a.event_date) - Date.parse(inv.order_date || a.event_date)) - Math.abs(Date.parse(b.event_date) - Date.parse(inv.order_date || b.event_date)))[0];
+  if (inv.customer_email) {
+    const hits: { section: SectionKey; row: any }[] = [];
+    for (const k of keys) {
+      const { data } = await q(k).ilike('email', inv.customer_email);
+      for (const r of data || []) hits.push({ section: k, row: r });
+    }
+    const sameDay = hits.find((h) => inv.order_date && String(h.row.event_date).slice(0, 10) === inv.order_date && h.row.status !== 'Cancelled');
+    if (sameDay) return sameDay;
+    if (inv.order_date) {
+      const close = hits.filter((h) => Math.abs(Date.parse(h.row.event_date) - Date.parse(inv.order_date!)) <= 14 * 86400000);
+      const best = near(close.map((h) => h.row));
+      if (best) return close.find((h) => h.row === best)!;
+    }
+  }
+  if (inv.customer_name && inv.order_date) for (const k of keys) {
+    const { data } = await q(k).ilike('name', inv.customer_name.trim()).eq('event_date', inv.order_date).limit(1);
+    if (data?.[0]) return { section: k, row: data[0] };
+  }
+  return null;
+}
+
+async function saveAttachments(admin: any, emailId: string, table: string, id: string) {
+  const out: any[] = [];
+  try {
+    const list = await resend(`/emails/receiving/${emailId}/attachments`);
+    for (const a of list?.data || []) {
+      if (a.content_disposition === 'inline' || !/pdf|image|spreadsheet|excel|word|csv/i.test(a.content_type || '')) continue;
+      if ((a.size || 0) > 25 * 1024 * 1024) continue;
+      const file = await fetch(a.download_url);
+      if (!file.ok) continue;
+      const buf = Buffer.from(await file.arrayBuffer());
+      const safe = String(a.filename || 'file').replace(/[^A-Za-z0-9._-]+/g, '_').slice(-120);
+      const path = `${table}/${id}/${Date.now()}_${safe}`;
+      const { error } = await admin.storage.from('order-files').upload(path, buf, { contentType: a.content_type || undefined });
+      if (error) continue;
+      out.push({ path, name: a.filename, type: a.content_type, size: buf.length, url: admin.storage.from('order-files').getPublicUrl(path).data.publicUrl });
+    }
+  } catch { /* attachments are a bonus */ }
+  return out;
+}
+
+function summaryLine(inv: Invoice) {
+  const items = inv.items.map((i) => `${i.qty && i.qty !== 1 ? `${i.qty} × ` : ''}${i.name}${i.notes ? ` (${i.notes})` : ''}`).join(', ');
+  return [`Toast ${inv.kind === 'receipt' || inv.paid ? 'receipt' : 'invoice'}${inv.invoice_number ? ` #${inv.invoice_number}` : ''}`,
+    money(inv.total ?? inv.amount_due) && `${money(inv.total ?? inv.amount_due)}${inv.paid ? ' (paid)' : inv.due_date ? ` due ${inv.due_date}` : ''}`,
+    items && `Items: ${items}`, inv.order_notes && `Notes: ${inv.order_notes}`, inv.pay_url && `Pay link: ${inv.pay_url}`].filter(Boolean).join(' · ');
+}
+
+async function handleInbound(request: Request): Promise<Response> {
+  const raw = await request.text();
+  if (!verifySvix(raw, request.headers)) return json(401, { error: 'Bad signature.' });
+  let evt: any; try { evt = JSON.parse(raw); } catch { return json(400, { error: 'Bad JSON.' }); }
+  if (evt?.type !== 'email.received') return json(200, { ok: true, ignored: evt?.type });
+  const admin = createClient(SUPABASE_URL, SECRET_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+  const emailId = String(evt.data?.email_id || '');
+  const log = async (fields: Record<string, unknown>) => {
+    await admin.from('inbound_emails').upsert({ resend_id: emailId, ...fields }, { onConflict: 'resend_id' }).then(() => {}, () => {});
+  };
+  const { data: seen } = await admin.from('inbound_emails').select('result').eq('resend_id', emailId).maybeSingle();
+  if (seen?.result && seen.result !== 'error') return json(200, { ok: true, duplicate: true });
+
+  try {
+    const mail = await resend(`/emails/receiving/${emailId}`);
+    const from = String(mail.from || evt.data?.from || '').toLowerCase().match(/[^\s<>]+@[^\s<>]+/)?.[0] || '';
+    const subject = String(mail.subject || '');
+    const auth = mail.authentication || {};
+    const authed = auth.dkim === 'pass' || auth.spf === 'pass';
+    await log({ from_address: from, subject, received_at: mail.created_at || new Date().toISOString(), result: 'processing' });
+
+    // Gmail "confirm forwarding" codes: pass them to the catering inbox so someone can click confirm.
+    if (/forwarding-noreply@google\.com$/.test(from)) {
+      await sendMail([TEAM_INBOX], `Gmail forwarding confirmation: ${subject}`, `<div style="font-family:Arial,sans-serif">${mail.html || `<pre>${esc(mail.text)}</pre>`}</div>`);
+      await log({ result: 'relayed', note: 'Gmail forwarding confirmation sent to the catering inbox' });
+      return json(200, { ok: true, relayed: true });
+    }
+
+    const { data: profiles } = await admin.from('employee_profiles').select('email,status');
+    const team = new Set((profiles || []).filter((p: any) => p.status !== 'disabled').map((p: any) => String(p.email || '').trim().toLowerCase()));
+    const fromTeam = team.has(from), fromToast = /@toasttab\.com$/.test(from);
+    if (!authed || (!fromTeam && !fromToast)) {
+      await log({ result: 'ignored', note: !authed ? 'Sender could not be verified (SPF/DKIM)' : 'Sender is not on the team list or Toast' });
+      return json(200, { ok: true, ignored: true });
+    }
+    const replyTo = fromTeam ? [from] : [TEAM_INBOX];
+    const text = String(mail.text || '') || stripHtml(String(mail.html || ''));
+    if (!/toasttab\.com|powered by toast/i.test(`${text} ${mail.html || ''}`)) {
+      await log({ result: 'ignored', note: 'Not a Toast email' });
+      if (fromTeam) await sendMail(replyTo, `Not added to Connect: ${subject}`, `<p>Connect only reads Toast invoices and receipts right now, and this email doesn't look like one. Nothing was changed.</p>`);
+      return json(200, { ok: true, ignored: true });
+    }
+    const inv = await readInvoice(subject, text);
+    if (!inv || !inv.is_toast) {
+      await log({ result: 'error', note: 'Could not read the invoice' });
+      await sendMail(replyTo, `Couldn't read: ${subject}`, `<p>Connect couldn't read the invoice in this email, so nothing was added. Please add it by hand in Connect.</p>`);
+      return json(200, { ok: false });
+    }
+
+    const location = storeFrom(inv.store) || storeFrom(subject);
+    const line = summaryLine(inv);
+    const invoiceCols = {
+      invoice_number: inv.invoice_number, invoice_total: inv.total ?? inv.amount_due, invoice_due: inv.due_date,
+      invoice_url: inv.pay_url, invoice_status: inv.paid ? 'Paid' : 'Sent', paid_by_invoice: true,
+    };
+    const existing = await findExisting(admin, inv);
+    let section: SectionKey, row: any, action: string;
+    if (existing) {
+      section = existing.section; const r = existing.row; const S = SECTIONS[section];
+      const patch: Record<string, unknown> = { ...invoiceCols };
+      if (!r.phone && inv.customer_phone) patch.phone = inv.customer_phone;
+      if (!r.email && inv.customer_email) patch.email = inv.customer_email;
+      if (!r.location && location) patch.location = location;
+      if (section === 'catering') {
+        if (!r.pickup_time && inv.order_time) patch.pickup_time = inv.order_time;
+        if (inv.total ?? inv.amount_due) patch.quote_total = inv.total ?? inv.amount_due;
+      } else if (!r.time_start && inv.order_time) patch.time_start = inv.order_time;
+      if (!r[S.org] && inv.company) patch[S.org] = inv.company;
+      if (!String(r.notes || '').includes(line)) patch.notes = `${r.notes ? `${r.notes}\n` : ''}${line}`;
+      row = await writeRow(admin, S.table, patch, r.id);
+      action = 'Updated';
+    } else {
+      section = inv.section; const S = SECTIONS[section];
+      const base: Record<string, unknown> = {
+        name: inv.customer_name || inv.company || 'Toast customer', email: inv.customer_email, phone: inv.customer_phone,
+        [S.org]: inv.company, event_date: inv.order_date || inv.due_date, location, guest_count: inv.guest_count,
+        notes: line, lead_source: 'Toast invoice', intake_by: fromTeam ? from : null,
+        status: 'Requested', alert_sent_at: new Date().toISOString(), ...invoiceCols,
+      };
+      if (section === 'catering') Object.assign(base, {
+        pickup_time: inv.order_time, quote_total: inv.total ?? inv.amount_due,
+        order_preference: inv.fulfillment === 'delivery' ? 'Delivery' : inv.fulfillment === 'pickup' ? 'Pickup' : null,
+      }); else base.time_start = inv.order_time;
+      if (!base.event_date) throw new Error('The invoice has no order date, so it could not be put on the calendar.');
+      row = await writeRow(admin, S.table, base);
+      // Mark it Confirmed as a second step so the usual "confirmed" emails go to the store and hr@.
+      row = await writeRow(admin, S.table, { status: 'Confirmed' }, row.id);
+      action = 'Added';
+    }
+    const have = new Set((Array.isArray(row.attachments) ? row.attachments : []).map((f: any) => String(f?.name || '')));
+    const files = (await saveAttachments(admin, emailId, SECTIONS[section].table, row.id)).filter((f) => !have.has(String(f.name)));
+    if (files.length) await writeRow(admin, SECTIONS[section].table, { attachments: [...(Array.isArray(row.attachments) ? row.attachments : []), ...files] }, row.id).catch(() => {});
+
+    const S = SECTIONS[section];
+    const storeName = STORE_LIST.find((x) => x.id === (row.location || location))?.name || 'no store set';
+    await log({ result: action.toLowerCase(), section, request_id: String(row.id), note: line.slice(0, 500) });
+    await sendMail(replyTo, `${action} in Connect: ${row.name} · ${S.label} · ${row.event_date}`, `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;line-height:1.5;color:#111827">
+      <p><b>${action}</b> ${esc(row.name)} ${action === 'Added' ? 'to' : 'in'} <b>${esc(S.label)}</b> (${esc(storeName)}, ${esc(row.event_date)}${(row.pickup_time || row.time_start) ? ` at ${esc(row.pickup_time || row.time_start)}` : ''}).</p>
+      <p style="color:#374151">${esc(line)}</p>
+      ${action === 'Added' ? '<p style="color:#374151">It was added as <b>Confirmed</b>, so the store and hr@ got the details. If it belongs in another section, open it and use <b>Reclassify</b>.</p>' : ''}
+      ${!location && action === 'Added' ? '<p style="color:#b45309">Connect couldn\'t tell which store this is for. Open it and set the location.</p>' : ''}
+      <p><a href="${APP_URL}/${S.page}" style="background:#1f2937;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open ${esc(S.label)}</a></p>
+    </div>`);
+    return json(200, { ok: true, action, section, id: row.id });
+  } catch (e) {
+    await log({ result: 'error', note: (e as Error).message.slice(0, 500) });
+    await sendMail([TEAM_INBOX], 'Connect couldn\'t process a forwarded email', `<p>${esc((e as Error).message)}</p><p>Please add it by hand in Connect.</p>`);
+    return json(200, { ok: false, error: (e as Error).message });
+  }
 }

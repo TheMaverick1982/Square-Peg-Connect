@@ -5,6 +5,10 @@
       "destination": "/api/google-connect"
     },
     {
+      "source": "/api/inbound-email",
+      "destination": "/api/inbox-sync"
+    },
+    {
       "source": "/((?!assets/).*)",
       "destination": "/index.html"
     }
