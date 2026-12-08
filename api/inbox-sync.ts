@@ -407,6 +407,9 @@ async function writeRow(admin: any, table: string, row: Record<string, unknown>,
     const q = id ? admin.from(table).update(r).eq('id', id).select('*').single() : admin.from(table).insert(r).select('*').single();
     const { data, error } = await q;
     if (!error) return data;
+    // A required text field we don't have (e.g. no email on the invoice): save it blank instead of failing.
+    const req = /null value in column "([a-z_]+)"/i.exec(error.message || '')?.[1];
+    if (req && r[req] !== '') { r[req] = ''; continue; }
     const m = /column "?([a-z_]+)"? .*does not exist|Could not find the '([a-z_]+)' column/i.exec(error.message || '');
     const col = m?.[1] || m?.[2];
     if (!col || !(col in r)) throw new Error(error.message);
@@ -551,7 +554,7 @@ async function handleInbound(request: Request): Promise<Response> {
     } else {
       section = inv.section; const S = SECTIONS[section];
       const base: Record<string, unknown> = {
-        name: inv.customer_name || inv.company || 'Toast customer', email: inv.customer_email, phone: inv.customer_phone,
+        name: inv.customer_name || inv.company || 'Toast customer', email: inv.customer_email || '', phone: inv.customer_phone || '',
         [S.org]: inv.company, event_date: inv.order_date || inv.due_date, location, guest_count: inv.guest_count,
         notes: line, lead_source: 'Toast invoice', intake_by: fromTeam ? from : null,
         status: 'Requested', alert_sent_at: new Date().toISOString(), ...invoiceCols,
@@ -579,6 +582,7 @@ async function handleInbound(request: Request): Promise<Response> {
       ${action === 'Added' ? '<p style="color:#374151">It was added as <b>Confirmed</b>, so the store and hr@ got the details. If it belongs in another section, open it and use <b>Reclassify</b>.</p>'
         : `<p style="color:#374151">Status: <b>${esc(row.status)}</b>${existing && existing.row.status !== row.status ? ` (was ${esc(existing.row.status)}, so the store and hr@ got the details)` : ''}.</p>`}
       ${!location && action === 'Added' ? '<p style="color:#b45309">Connect couldn\'t tell which store this is for. Open it and set the location.</p>' : ''}
+      ${!row.email && action === 'Added' ? '<p style="color:#b45309">The invoice didn\'t show the customer\'s email address, so it was left blank. Open it and add their email so confirmations and future invoices match.</p>' : ''}
       <p><a href="${APP_URL}/${S.page}" style="background:#1f2937;color:#fff;padding:9px 16px;border-radius:6px;text-decoration:none;display:inline-block;font-weight:bold">Open ${esc(S.label)}</a></p>
     </div>`);
     return json(200, { ok: true, action, section, id: row.id });
