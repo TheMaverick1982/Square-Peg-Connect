@@ -414,11 +414,14 @@ export async function GET(request: Request): Promise<Response> {
   }
   const testTo = (url.searchParams.get('to') || '').trim();
   const results = await sendDaily(admin, day, { to: isEmail(testTo) ? testTo : undefined, store: url.searchParams.get('store') || undefined });
-  return json(200, { ok: true, day, sent: results });
+  // Fundraiser promo reminders (3 weeks, 1 week and the day before) go out with the same 8am run.
+  const reminders = isEmail(testTo) ? [] : await sendFundraiserReminders(admin, day).catch((e) => [{ error: (e as Error).message }]);
+  return json(200, { ok: true, day, sent: results, fundraiserReminders: reminders });
 }
 
 /** Admin test from Reports → Event emails: send the daily email(s) for a date to one address. */
 async function dailyTest(request: Request, body: { to?: string; date?: string; store?: string }) {
+  const reminderStep = /^promo_(r21|r7|r1)$/.exec(String(body.store || ''))?.[1] as PromoStep | undefined;
   if (!SECRET_KEY || !RESEND_API_KEY) return json(500, { error: 'Email is not configured on the server.' });
   const admin = admin0();
   const token = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
@@ -431,6 +434,14 @@ async function dailyTest(request: Request, body: { to?: string; date?: string; s
   if (!isEmail(to)) return json(400, { error: 'Enter a valid email address.' });
   const day = /^\d{4}-\d{2}-\d{2}$/.test(body.date || '') ? body.date! : nyParts(new Date()).date;
   const store = body.store && body.store !== 'all' ? body.store : undefined;
+  if (reminderStep) {
+    // Preview a fundraiser reminder using the next confirmed fundraiser (or a sample if there isn't one).
+    const { data: next } = await admin.from('fundraisers').select('*').is('deleted_at', null).eq('status', 'Confirmed')
+      .gte('event_date', nyParts(new Date()).date).order('event_date').limit(1);
+    const f = next?.[0] || { name: 'Sample Contact', organization: 'Sample Booster Club', event_date: addDaysYmd(nyParts(new Date()).date, 21), location: 'loc-5' };
+    const ok = await send([to], REPLY_TO, renderPromoReminder(reminderStep, f), CARLA_FROM);
+    return json(200, { ok, day, sent: [{ to, store: `Fundraiser reminder (${PROMO_LABEL[reminderStep]}) for ${f.organization || f.name}`, events: 1, sent: ok }] });
+  }
   const results = await sendDaily(admin, day, store ? { to, store, allStores: false } : { to, stores: false });
   if (!results.length) return json(200, { ok: true, day, sent: [], note: 'That store has nothing on that day, so no store email would go out.' });
   return json(200, { ok: true, day, sent: results });
@@ -516,4 +527,100 @@ async function ltoInvite(request: Request, body: { id?: string | number }) {
     if (await send([store.email], REPLY_TO, { subject: `LTO winner coming in: ${e.name} · ${e.item_name} · through ${dShort(until)}`, html: storeHtml, attachments: [] })) storeTo = store.email;
   }
   return json(200, { ok: true, to: e.email, store: storeTo ? store?.name : '', storeTo });
+}
+
+// ---------- Tuesday fundraiser promo reminders ----------
+// After the confirmation email (with the promo pack), the organization gets three reminders to keep promoting:
+// 3 weeks before, 1 week before and the day before. Each has the event details, a ready-to-post blurb and the
+// promo pack link. Sent once each (fundraisers.promo_reminders_sent), only for Confirmed fundraisers.
+type PromoStep = 'r21' | 'r7' | 'r1';
+const PROMO_LABEL: Record<PromoStep, string> = { r21: '3 weeks before', r7: '1 week before', r1: 'day before' };
+const CARLA_FROM = `Carla at Square Peg Pizzeria <${(FROM.match(/<([^>]+)>/) || [])[1] || FROM}>`;
+const PROMO_PACK_URL = `${SUPABASE_URL}/storage/v1/object/public/marketing-assets/fundraisers/fundraiser-promo-pack.zip`;
+const addDaysYmd = (ymd: string, n: number) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const daysBetween = (a: string, b: string) => Math.round((Date.parse(`${b}T12:00:00Z`) - Date.parse(`${a}T12:00:00Z`)) / 86400000);
+// A few days' window for each, in case a morning run is missed; each one still only sends once.
+const stepFor = (daysLeft: number): PromoStep | null => (daysLeft >= 19 && daysLeft <= 21 ? 'r21' : daysLeft >= 5 && daysLeft <= 7 ? 'r7' : daysLeft === 1 ? 'r1' : null);
+
+function renderPromoReminder(step: PromoStep, f: any) {
+  const store = STORES[f.location];
+  const town = store?.name || 'Square Peg';
+  const org = f.organization || f.name || 'your organization';
+  const first = String(f.name || '').trim().split(/\s+/)[0] || 'there';
+  const dateLong = longDate(f.event_date);
+  const dateShort = dateLong.replace(/, \d{4}$/, '');
+  const time = [time12(f.time_start), time12(f.time_finish)].filter(Boolean).join(' – ') || '4:00 PM – Close';
+  const copy: Record<PromoStep, { subject: string; heading: string; intro: string; tips: string[] }> = {
+    r21: {
+      subject: `3 weeks to go: let's get the word out for ${org}`,
+      heading: 'Three weeks to go!',
+      intro: `Your Tuesday Charity Night at Square Peg ${town} is about three weeks away (${dateShort}). The groups that raise the most start promoting now, so their supporters see it more than once.`,
+      tips: ['Share the flyer and social posts from your promo pack on your page and in your group chats.', 'Add the event to your newsletter, website or calendar.', 'Ask a few board members or parents to share it too. Every share helps.'],
+    },
+    r7: {
+      subject: `One week until ${org}'s night at Square Peg`,
+      heading: 'One week to go!',
+      intro: `Your Tuesday Charity Night at Square Peg ${town} is coming up on ${dateShort}. This is the week that fills the room: people decide where to eat a few days ahead.`,
+      tips: ['Post again today, and once more on the weekend.', 'Send a quick email or text to your members with the details below.', 'Remind everyone: dine in or take out, and mention your organization when they order.'],
+    },
+    r1: {
+      subject: `Tomorrow: ${org}'s night at Square Peg ${town}`,
+      heading: "See you tomorrow!",
+      intro: `Your Tuesday Charity Night at Square Peg ${town} is tomorrow. One last push tonight and tomorrow morning makes a real difference.`,
+      tips: ['Post a "see you tomorrow" reminder tonight and a "tonight!" post tomorrow.', 'Text your group the details below.', 'Ask supporters to tell their server or whoever takes their order that they\'re with you.'],
+    },
+  };
+  const c = copy[step];
+  const html = `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; color: #333; line-height: 1.6; padding: 20px;">
+    <div style="text-align: center; margin-bottom: 20px;">
+      <img src="${APP_URL}/square-peg-logo.png" alt="Square Peg Pizzeria" style="max-height: 80px;" />
+      <div><a href="https://squarepegpizzeria.com" style="color: #666; text-decoration: none; font-size: 14px;">squarepegpizzeria.com</a></div>
+    </div>
+    <h2 style="color: #111; margin: 0 0 10px;">${esc(c.heading)}</h2>
+    <p>Hi ${esc(first)},</p>
+    <p>${esc(c.intro)}</p>
+    <div style="background-color: #f9f9f9; padding: 15px; border-radius: 8px; margin: 20px 0;">
+      <h3 style="margin-top: 0; color: #AD1A0D;">Event Details</h3>
+      <p style="margin: 5px 0;"><strong>Organization:</strong> ${esc(org)}</p>
+      <p style="margin: 5px 0;"><strong>Date:</strong> ${esc(dateLong)}</p>
+      <p style="margin: 5px 0;"><strong>Time:</strong> ${esc(time)}</p>
+      <p style="margin: 5px 0;"><strong>Location:</strong> Square Peg Pizzeria - ${esc(town)}</p>
+      ${store?.address ? `<p style="margin: 5px 0;">${esc(store.address)}</p>` : ''}
+    </div>
+    <h3 style="color: #111;">This week's to-do</h3>
+    <ul style="padding-left: 20px; line-height: 1.8;">${c.tips.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
+    <h3 style="color: #111; margin-top: 24px;">Ready to paste</h3>
+    <div style="border: 2px dashed #d1d5db; border-radius: 8px; padding: 16px 18px; margin: 12px 0 20px; background: #ffffff;">
+      <p style="margin: 0 0 8px; font-weight: bold; font-size: 16px; color: #111;">${esc(org)} night at Square Peg Pizzeria - ${esc(dateShort)}</p>
+      <p style="margin: 0 0 10px;">Join us at Square Peg in ${esc(town)} on ${esc(dateShort)}, ${esc(time)}. Eat dinner, bring friends, and 20% of what everyone spends on food comes back to us. Dine in or take out - just order directly from Square Peg (delivery apps like DoorDash don't count) and tell your server or whoever takes your order that you're with us.</p>
+      <p style="margin: 0;">What to know: <a href="https://squarepegpizzeria.com/fundraiser-night/" style="color: #AD1A0D;">https://squarepegpizzeria.com/fundraiser-night/</a></p>
+    </div>
+    <h3 style="color: #111;">Your promo pack</h3>
+    <p>The flyer and social media graphics are here anytime you need them. Fill in your details before posting. <em>(Opening this on a desktop computer works best.)</em></p>
+    <p><a href="${PROMO_PACK_URL}" style="display: inline-block; background-color: #000; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold;">Download Promo Pack (.zip)</a></p>
+    <p style="margin-top: 25px;"><strong>Questions?</strong> Just reply to this email or reach out to <a href="mailto:catering@squarepegpizzeria.com">catering@squarepegpizzeria.com</a>.</p>
+    <p>We're looking forward to hosting ${esc(org)}!</p>
+    <p>Carla and the Square Peg Pizzeria team</p>
+  </div>`;
+  return { subject: c.subject, html, attachments: [] as { filename: string; path: string }[] };
+}
+
+async function sendFundraiserReminders(admin: any, today: string) {
+  const { data: rows, error } = await admin.from('fundraisers').select('*').is('deleted_at', null).eq('status', 'Confirmed')
+    .gte('event_date', addDaysYmd(today, 1)).lte('event_date', addDaysYmd(today, 21));
+  if (error) throw new Error(error.message);
+  const out: any[] = [];
+  for (const f of rows || []) {
+    const step = stepFor(daysBetween(today, String(f.event_date).slice(0, 10)));
+    const sent: string[] = Array.isArray(f.promo_reminders_sent) ? f.promo_reminders_sent : [];
+    if (!step || sent.includes(step) || !isEmail(f.email)) continue;
+    // Claim it first so a second run never sends twice.
+    const { data: claimed, error: claimErr } = await admin.from('fundraisers').update({ promo_reminders_sent: [...sent, step] })
+      .eq('id', f.id).select('id').maybeSingle();
+    if (claimErr || !claimed) { out.push({ id: f.id, step, error: claimErr?.message || 'not claimed' }); continue; }
+    const ok = await send([String(f.email).trim()], REPLY_TO, renderPromoReminder(step, f), CARLA_FROM);
+    if (!ok) await admin.from('fundraisers').update({ promo_reminders_sent: sent }).eq('id', f.id);
+    out.push({ org: f.organization, step, sent: ok });
+  }
+  return out;
 }

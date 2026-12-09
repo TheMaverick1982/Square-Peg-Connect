@@ -96,6 +96,9 @@ export function EventEmailsButton() {
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="all">All stores (hr@ version)</SelectItem>
+                  <SelectItem value="promo_r21">Fundraiser reminder: 3 weeks before</SelectItem>
+                  <SelectItem value="promo_r7">Fundraiser reminder: 1 week before</SelectItem>
+                  <SelectItem value="promo_r1">Fundraiser reminder: day before</SelectItem>
                   {locations.map((l) => <SelectItem key={l.id} value={l.id}>{l.name} store email</SelectItem>)}
                 </SelectContent>
               </Select>

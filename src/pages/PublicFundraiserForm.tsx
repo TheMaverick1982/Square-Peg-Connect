@@ -10,7 +10,11 @@ import { Calendar } from "@/components/ui/calendar";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle, CardFooter } from "@/components/ui/card";
-import { format, isTuesday, startOfDay, isBefore } from "date-fns";
+import { format, isTuesday, startOfDay, isBefore, addDays } from "date-fns";
+
+// Tuesdays at least 4 weeks out, so the group has time to promote their night.
+const LEAD_DAYS = 28;
+const earliestDate = () => addDays(startOfDay(new Date()), LEAD_DAYS);
 
 export default function PublicFundraiserForm() {
   const { toast } = useToast();
@@ -57,8 +61,8 @@ export default function PublicFundraiserForm() {
     // Disable if not Tuesday
     if (!isTuesday(date)) return true;
     
-    // Disable if in the past
-    if (isBefore(date, startOfDay(new Date()))) return true;
+    // Disable anything sooner than 4 weeks from today
+    if (isBefore(date, earliestDate())) return true;
 
     // Disable if already booked
     return bookedDates.some(
@@ -181,9 +185,11 @@ export default function PublicFundraiserForm() {
           )}
 
           {step === 2 && (
-            <div className="flex justify-center py-4">
+            <div className="flex flex-col items-center gap-3 py-4">
+              <p className="text-sm text-muted-foreground text-center max-w-sm">Fundraiser nights are on Tuesdays, booked at least 4 weeks ahead so you have time to promote your night.</p>
               <Calendar
                 mode="single"
+                defaultMonth={formData.eventDate || earliestDate()}
                 selected={formData.eventDate}
                 onSelect={(date) => setFormData({ ...formData, eventDate: date })}
                 disabled={isDateDisabled}
