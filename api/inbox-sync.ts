@@ -403,13 +403,16 @@ const storeFrom = (s?: string | null) => {
 /** Insert/update, dropping any column the table doesn't have yet. */
 async function writeRow(admin: any, table: string, row: Record<string, unknown>, id?: string) {
   let r = { ...row };
+  let lastBlank = '';
   for (let i = 0; i < 8; i++) {
     const q = id ? admin.from(table).update(r).eq('id', id).select('*').single() : admin.from(table).insert(r).select('*').single();
     const { data, error } = await q;
     if (!error) return data;
     // A required text field we don't have (e.g. no email on the invoice): save it blank instead of failing.
     const req = /null value in column "([a-z_]+)"/i.exec(error.message || '')?.[1];
-    if (req && r[req] !== '') { r[req] = ''; continue; }
+    if (req && r[req] !== '' && r[req] !== 0) { r[req] = ''; lastBlank = req; continue; }
+    // That required field is a number, not text: use 0 instead of blank.
+    if (lastBlank && /invalid input syntax for type (integer|numeric|bigint|smallint|double|real)/i.test(error.message || '') && r[lastBlank] === '') { r[lastBlank] = 0; continue; }
     const m = /column "?([a-z_]+)"? .*does not exist|Could not find the '([a-z_]+)' column/i.exec(error.message || '');
     const col = m?.[1] || m?.[2];
     if (!col || !(col in r)) throw new Error(error.message);
@@ -517,6 +520,13 @@ async function handleInbound(request: Request): Promise<Response> {
     if (!/toasttab\.com|powered by toast/i.test(`${text} ${mail.html || ''}`)) {
       await log({ result: 'ignored', note: 'Not a Toast email' });
       if (fromTeam) await sendMail(replyTo, `Not added to Connect: ${subject}`, `<p>Connect only reads Toast invoices and receipts right now, and this email doesn't look like one. Nothing was changed.</p>`);
+      return json(200, { ok: true, ignored: true });
+    }
+    // Only Toast invoices/receipts become bookings. Everyday online, delivery and Uber Eats order notifications are skipped.
+    const subj = subject.replace(/^(\s*(fwd?|fw|re):\s*)+/i, '');
+    if (/online order|delivery order|new order|order ready|check #/i.test(subj) || !/invoice|receipt|payment/i.test(`${subj} ${text.slice(0, 1500)}`)) {
+      await log({ result: 'ignored', note: 'Toast order notification (not an invoice)' });
+      if (fromTeam) await sendMail(replyTo, `Not added to Connect: ${subject}`, `<p>This looks like a regular Toast order notification, not an invoice, so nothing was added. Connect only adds Toast <b>invoices</b> (catering and large-party orders).</p>`);
       return json(200, { ok: true, ignored: true });
     }
     const inv = await readInvoice(subject, text);
